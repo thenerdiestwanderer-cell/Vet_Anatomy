@@ -1,4 +1,4 @@
-# Vet Anatomy Lab V0.10.1 | individual calcaneal tendon continuations (R 4.0+)
+# Vet Anatomy Lab V0.10.2 | unified muscle and tendon display (R 4.0+)
 # For private, noncommercial evaluation only; model licensing is mixed.
 if (!requireNamespace('shiny', quietly=TRUE)) install.packages('shiny', repos='https://cloud.r-project.org')
 if (!requireNamespace('shiny', quietly=TRUE)) stop('Shiny is required.')
@@ -419,7 +419,7 @@ local({
   if(!layers.has('muscular')){cctNote('Original muscles unavailable.');return;}
   const errors=[];
   for(const side of ['L','R']){if(cctRecords.has(side))continue;try{const r=cctSeed(side);buildCct(r);cctRecords.set(side,r);}catch(e){errors.push(side+': '+e.message);}}
-  if(focus){$('cctShow').checked=true;$('muscleGroup').value='calcaneal';selected='';$('isolate').checked=false;}fillMenu();update();cctNote(errors.join('; '));if(focus)focusCct();
+  if(focus){$('muscleGroup').value='calcaneal';selected='';$('isolate').checked=false;}fillMenu();update();cctNote(errors.join('; '));if(focus)focusCct();
  }
  function focusCct(){
   const rec=cctActive();if(!rec)return;
@@ -439,8 +439,6 @@ local({
  $('cctBuild').onclick=()=>makeCct(true);
  $('cctFocus').onclick=focusCct;
  $('cctSide').onchange=focusCct;
- $('cctShow').onchange=()=>{fillMenu();update();};
- $('cctOnly').onchange=()=>{selected='';$('isolate').checked=false;fillMenu();update();};
  $('cctPick').onchange=()=>{if($('cctPick').checked){$('shoulderPick').checked=false;clearMarkers();$('context').checked=true;update();focusCct();}else clearCctMarkers();};
 
  // Source-inventory checks are not geometric or clinical validation.
@@ -471,33 +469,45 @@ local({
   const el=$('auditRows');el.replaceChildren();for(const [name,value] of rows){const tr=document.createElement('tr');for(const str of [name,value]){const td=document.createElement('td');td.textContent=str;td.style.padding='5px 9px';tr.append(td);}el.append(tr);}
  }
  function availableCategory(id){if(id==='bones')return true;if(id==='sesamoids')return [...(layers.get('skeletal')?.groups.keys()||[])].some(isSesamoid);return busy?!!window.vetAvailable[id]:layers.has(id);}
+
+ // Display identity is distinct from the internal geometry identity.
+ // Group both gastrocnemius heads and their shared trunk exactly once per side.
+ // Other existing anatomical mesh identities are left unchanged.
+ function muscleDisplayKey(key){
+  const k=slug(key),side=k.match(/_([LR])$/)?.[1];
+  if(!side)return key;
+  const stem=k.slice(0,-2);
+  let name='';
+  if(/^common-calcaneal-tendon_/.test(stem)){
+   const part=stem.replace(/^common-calcaneal-tendon_/,'').replace(/_candidate$/,'');
+   if(/^gastrocnemius-/.test(part))name='gastrocnemius';
+   else if(/^biceps-femoris-/.test(part))name='biceps-femoris';
+   else if(/^semitendinosus-/.test(part))name='semitendinosus';
+   else if(/^gracilis-/.test(part))name='gracilis';
+   else if(/^superficial-digital-flexor-|^sdf-/.test(part))name='flexor-digitorum-superficialis-pelvic';
+  }else{
+   if(/^gastrocnemius(?:_|$)/.test(stem))name='gastrocnemius';
+   else if(/^biceps-femoris(?:_|$)/.test(stem))name='biceps-femoris';
+   else if(/^semitendinosus(?:_|$)/.test(stem))name='semitendinosus';
+   else if(/^gracilis(?:_|$)/.test(stem))name='gracilis';
+   else if(/^flexor-digitorum-superficialis-pelvic(?:_|$)/.test(stem))name='flexor-digitorum-superficialis-pelvic';
+  }
+  return name?'dog_muscular_'+name+'_'+side:key;
+ }
+ function displayIdentity(id,key){return id+'|'+(id==='muscular'?muscleDisplayKey(key):key);}
  function muscleMatchesFilter(key){
-  const filter=$('muscleGroup').value,k=slug(key);
-  if(isCctCandidate(key))return $('cctShow').checked&&(['all','hindlimb','crus','calcaneal'].includes(filter)||(filter==='thigh'&&!!individualTendonParent(key)));
-  if(filter==='calcaneal')return !$('cctOnly').checked&&isCctSource(key);
+  const filter=$('muscleGroup').value,k=slug(muscleDisplayKey(key));
+  if(filter==='calcaneal')return /^(gastrocnemius|biceps-femoris|semitendinosus|gracilis|flexor-digitorum-superficialis-pelvic)_[LR]$/.test(k);
   return filter==='all'||(filter==='hindlimb'?['hip','thigh','crus'].some(g=>priority[g].test(k)):filter==='forelimb'?['shoulder','arm','forearm'].some(g=>priority[g].test(k)):!!priority[filter]?.test(k));
  }
- // Link the three new tendons to the exact source mesh from which their
- // proximal anchors were taken. Keep independent selection for virtual dissection.
- function individualTendonParent(key){
-  const m=slug(key).match(/^common-calcaneal-tendon_(biceps-femoris|semitendinosus|gracilis)-tendon_candidate_([LR])$/);
-  if(!m)return '';
-  const id={'biceps-femoris':'bf','semitendinosus':'st','gracilis':'gr'}[m[1]];
-  return cctRecords.get(m[2])?.anchors[id]?.source||'';
- }
- // Single source of truth for muscle visibility; the existing Isolate checkbox is also the manager's solo state.
  function muscleVisible(full,selectedKey,isolated,hidden){
-  if(hidden.has(full))return false;
-  const parent=individualTendonParent(full.slice(full.indexOf('|')+1));
-  const owner=parent?'muscular|'+parent:'';
-  const tendonsOnly=$('muscleGroup').value==='calcaneal'&&$('cctOnly').checked;
-  if(owner&&hidden.has(owner)&&!tendonsOnly&&selectedKey!==full)return false;
-  return !isolated||!selectedKey||full===selectedKey||owner===selectedKey;
+  return !hidden.has(full)&&(!isolated||!selectedKey||full===selectedKey);
  }
  function refreshMuscleManager(){
   const list=$('muscleList'),hiddenList=$('hiddenMuscleList'),layer=layers.get('muscular');
-  const entries=[...(layer?.groups.keys()||[])].filter(muscleMatchesFilter).map(k=>'muscular|'+k).sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b)));
-  const hidden=[...hiddenMuscles].filter(k=>layer?.groups.has(k.slice(k.indexOf('|')+1))).sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b)));
+  const allEntries=new Set([...(layer?.groups.keys()||[])].map(k=>displayIdentity('muscular',k)));
+  const entries=[...new Set([...(layer?.groups.keys()||[])].filter(muscleMatchesFilter).map(k=>displayIdentity('muscular',k)))].sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b)));
+  const hidden=[...hiddenMuscles].filter(k=>allEntries.has(k)).sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b)));
   const previous=hiddenList.value;
   list.replaceChildren(new Option('Select a muscle',''));
   for(const key of entries)if(!hiddenMuscles.has(key))list.add(new Option(displayLabel(key),key));
@@ -526,13 +536,13 @@ local({
   hiddenMuscles.clear();hideHistory=[];selected='';$('isolate').checked=false;fillMenu();update();
  }
  function targetGroups(){const result=new Map();for(const [id,layer] of layers){for(const [key,meshes] of layer.groups){const category=id==='skeletal'?(isSesamoid(key)?'sesamoids':'bones'):id;
-  const target=active==='muscular'?id==='muscular'&&!hiddenMuscles.has(id+'|'+key)&&muscleMatchesFilter(key):tabs[active].includes(category)&&enabled.has(category);if(target)result.set(id+'|'+key,meshes);}}return result;}
- function displayLabel(key){return label(key.substring(key.indexOf('|')+1));}
- function update(){const candidates=targetGroups(),iso=$('isolate').checked,context=$('context').checked;if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}for(const [id,layer] of layers){for(const [key,meshes] of layer.groups){const full=id+'|'+key,target=candidates.has(full);const boneContext=id==='skeletal'&&active!=='skeletal'&&context;for(const m of meshes){m.visible=!specimen&&((target&&(id==='muscular'?muscleVisible(full,selected,iso,hiddenMuscles):(!iso||!selected||full===selected)))||boneContext);m.material=target&&full===selected?muscleHighlight:(id==='muscular'?m.userData.originalMaterial:mats[id]);}}}
+  const full=displayIdentity(id,key),target=active==='muscular'?id==='muscular'&&!hiddenMuscles.has(full)&&muscleMatchesFilter(key):tabs[active].includes(category)&&enabled.has(category);if(target){if(!result.has(full))result.set(full,[]);result.get(full).push(...meshes);}}}return result;}
+ function displayLabel(key){const k=key.substring(key.indexOf('|')+1);return /^dog_muscular_flexor-digitorum-superficialis-pelvic_[LR]$/.test(k)?'Superficial digital flexor ('+(k.endsWith('_L')?'left':'right')+')':label(k);}
+ function update(){const candidates=targetGroups(),iso=$('isolate').checked,context=$('context').checked;if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}for(const [id,layer] of layers){for(const [key,meshes] of layer.groups){const full=displayIdentity(id,key),target=candidates.has(full);const boneContext=id==='skeletal'&&active!=='skeletal'&&context;for(const m of meshes){m.visible=!specimen&&((target&&(id==='muscular'?muscleVisible(full,selected,iso,hiddenMuscles):(!iso||!selected||full===selected)))||boneContext);m.material=target&&full===selected?muscleHighlight:(id==='muscular'?m.userData.originalMaterial:mats[id]);}}}
  menu.value=selected;$('selected').textContent=specimen?'Original STL specimen — unregistered':selected?displayLabel(selected):names[active];$('hideMuscle').disabled=active!=='muscular'||!selected||!!specimen||busy;refreshMuscleManager();}
  function fillMenu(){const candidates=targetGroups();if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}menu.replaceChildren(new Option('All visible structures',''));for(const id of [...candidates.keys()].sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b))))menu.add(new Option(displayLabel(id),id));menu.disabled=candidates.size===0;menu.value=selected;}
  function drawCategories(){const panel=$('categories');panel.replaceChildren();for(const id of tabs[active]){const row=document.createElement('label'),input=document.createElement('input'),avail=availableCategory(id);input.type='checkbox';input.checked=avail&&enabled.has(id);input.disabled=!avail||busy;row.append(input,document.createTextNode(' '+categories[id]+(avail?'':' (not available yet)')));if(!avail)row.className='muted';input.onchange=()=>{if(input.checked)enabled.add(id);else enabled.delete(id);fillMenu();update();frame();};panel.append(row);}panel.hidden=active==='muscular';}
- function frame(dir=direction){direction=dir.clone().normalize();const box=new THREE.Box3();for(const {groups} of layers.values())for(const meshes of groups.values())for(const m of meshes)if(m.visible&&(!($('isolate').checked&&selected)||m.userData.key===selected))box.expandByObject(m);if(specimen)box.expandByObject(specimen);if(box.isEmpty())return;
+ function frame(dir=direction){direction=dir.clone().normalize();const box=new THREE.Box3();for(const {groups} of layers.values())for(const meshes of groups.values())for(const m of meshes)if(m.visible&&(!($('isolate').checked&&selected)||displayIdentity(m.userData.layer,m.userData.key.slice(m.userData.key.indexOf('|')+1))===selected))box.expandByObject(m);if(specimen)box.expandByObject(specimen);if(box.isEmpty())return;
   const center=box.getCenter(new THREE.Vector3()),r=Math.max(box.getSize(new THREE.Vector3()).length()/2,.005),v=THREE.MathUtils.degToRad(camera.fov),h=2*Math.atan(Math.tan(v/2)*camera.aspect),d=r/Math.sin(Math.min(v,h)/2)*1.10;
   controls.target.copy(center);camera.position.copy(center).addScaledVector(direction,d);camera.near=Math.max(r/1000,.00001);camera.far=d+10*r;camera.updateProjectionMatrix();controls.update();}
  async function switchTab(id){clearCctMarkers();$('cctPick').checked=false;clearMarkers();clearSpecimen();$('muscleTools').hidden=id!=='muscular';$('muscleTools').style.display=id==='muscular'?'block':'none';const ticket=++request;active=id;selected='';busy=true;$('isolate').checked=false;$('context').checked=id!=='skeletal';$('context').disabled=id==='skeletal';for(const b of document.querySelectorAll('[data-layer]')){const current=b.dataset.layer===id;b.classList.toggle('active',current);b.setAttribute('aria-pressed',String(current));}
@@ -577,7 +587,7 @@ local({
   specimen=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:0xa64d45,roughness:.8,side:THREE.DoubleSide}));scene.add(specimen);$('sourceNote').textContent=file.name+' · '+(geometry.getAttribute('position').count/3).toLocaleString()+' STL triangles · native shape, display normalized; orientation and position NOT registered. Return to atlas to use anatomical views.';update();frame();
  }catch(e){$('sourceNote').textContent='STL could not load: '+e.message;}};
  const ray=new THREE.Raycaster(),p=new THREE.Vector2();let start;
- renderer.domElement.addEventListener('pointerdown',e=>start=[e.clientX,e.clientY]);renderer.domElement.addEventListener('pointerup',e=>{if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;const b=renderer.domElement.getBoundingClientRect();p.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(p,camera);if(cctPick(ray)||shoulderPick(ray))return;const hit=ray.intersectObjects([...targetGroups().values()].flat().filter(m=>m.visible),false)[0];if(hit){selected=hit.object.userData.key;update();}});
+ renderer.domElement.addEventListener('pointerdown',e=>start=[e.clientX,e.clientY]);renderer.domElement.addEventListener('pointerup',e=>{if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;const b=renderer.domElement.getBoundingClientRect();p.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(p,camera);if(cctPick(ray)||shoulderPick(ray))return;const hit=ray.intersectObjects([...targetGroups().values()].flat().filter(m=>m.visible),false)[0];if(hit){selected=displayIdentity(hit.object.userData.layer,hit.object.userData.key.slice(hit.object.userData.key.indexOf('|')+1));update();}});
  await load('skeletal');await switchTab('skeletal');
  }catch(e){status.textContent='Viewer failed: '+e.message+'. Check internet access and WebGL.';console.error(e);}
 })();
@@ -588,7 +598,7 @@ local({
     tags$head(tags$title('Vet Anatomy Lab'),
       tags$style(HTML('body{background:#f3f5f6;color:#23313a} .container-fluid{max-width:1500px;margin:auto;padding:22px} #view{height:65vh;min-height:350px;border:1px solid #d6dde0;border-radius:10px;overflow:hidden} #view canvas{display:block} .tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0} #structure{max-width:320px;padding:7px} button{background:white;border:1px solid #cbd5d9;border-radius:6px;padding:7px 12px} button.active{background:#176d60;border-color:#176d60;color:white} .muted{color:#5c6b73;font-size:13px} label{margin:0}')),
       tags$script(type='importmap',HTML('{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}'))),
-    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.10.1 individual calcaneal tendon continuations'),
+    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.10.2 unified muscle display'),
     tags$details(tags$summary('Round 1 — anatomy references and coverage audit'),
       tags$p('Inventory checks only. Source references are for independent comparison, not certification of 3D surfaces. The original anatomy is the default; experimental tendon widening is opt-in. Original atlas vertices are unchanged; new experimental shoulder candidates are reported separately.'),
       tags$table(tags$tbody(id='auditRows')),
@@ -612,11 +622,9 @@ local({
         tags$div(class='tools',tags$button(type='button',id='cctBuild','Build calcaneal tendons'),
           tags$select(id='cctSide',tags$option(value='L','Left hock'),tags$option(value='R','Right hock')),
           tags$button(type='button',id='cctFocus','Focus hock'),
-          tags$label(tags$input(id='cctShow',type='checkbox',checked=NA),' Show reconstructed tendons'),
-          tags$label(tags$input(id='cctOnly',type='checkbox'),' Tendon candidates only (calcaneal region)'),
           tags$label(tags$input(id='cctPick',type='checkbox'),' Edit calcaneal attachment')),
         tags$p(id='cctNote',class='muted','Reconstruction is generated when the muscle layer opens.'),
-        tags$p('The three named tendons follow their source muscle when isolated or hidden; each tendon can also be selected and hidden independently. Use tendon candidates only to inspect the new pathways without embedded source tendons. The SDF cap slides over the tuber; the retinacular attachments are separate. Digital insertions are not individually segmented.'),
+        tags$p('Each muscle and its associated tendon components share one selectable name per side. Both gastrocnemius heads and their shared tendon display as Gastrocnemius. Selecting, highlighting, hiding, isolating, focusing and restoring a muscle acts on the entire group. Internal geometry remains separate for development. Digital insertions are not individually segmented.'),
         tags$p(tags$a(href='https://pubmed.ncbi.nlm.nih.gov/16229435/',target='_blank',rel='noopener','Normal canine tendon ultrasonography'),' | ',
           tags$a(href='https://pmc.ncbi.nlm.nih.gov/articles/PMC1636589/',target='_blank',rel='noopener','Common calcaneal tendon anatomy'),' | ',
           tags$a(href='https://vanat.ahc.umn.edu/carnLabs/Lab07/Lab07.html',target='_blank',rel='noopener','UMN canine dissection'))),
