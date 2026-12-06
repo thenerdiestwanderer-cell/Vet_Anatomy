@@ -472,7 +472,17 @@ local({
  function sourceReviewChange(){
   if(!sourceReviewActive()){fillMenu();update();return;}
   $('candidate').checked=false;applyCandidate();$('shoulderPick').checked=false;$('cctPick').checked=false;clearMarkers();clearCctMarkers();clearSpecimen();
-  selected='';$('isolate').checked=false;$('context').checked=true;fillMenu();update();sourceReviewReport();frame();
+  selected='';$('isolate').checked=false;$('context').checked=true;fillMenu();update();sourceReviewReport();
+  const box=new THREE.Box3();for(const meshes of targetGroups().values())for(const m of meshes)box.expandByObject(m);
+  if(box.isEmpty())return;
+  const side=$('sourceSide').value,tar=boneMesh('tarsus',side),fem=boneMesh('femur',side);
+  if(tar)box.expandByObject(tar);
+  const center=box.getCenter(V3()),radius=Math.max(box.getSize(V3()).length()/2,.005);
+  const opposite=boneMesh('tarsus',side==='L'?'R':'L');
+  const lat=tar&&opposite?Math.sign(worldSurface(tar).box.getCenter(V3()).x-worldSurface(opposite).box.getCenter(V3()).x):(side==='L'?-1:1);
+  const v=THREE.MathUtils.degToRad(camera.fov),h=2*Math.atan(Math.tan(v/2)*camera.aspect),d=radius/Math.sin(Math.min(v,h)/2)*1.15;
+  direction=new THREE.Vector3(lat||1,0,0);controls.target.copy(center);camera.position.copy(center).addScaledVector(direction,d);
+  camera.near=Math.max(radius/1000,.00001);camera.far=d+10*radius;camera.updateProjectionMatrix();controls.update();
  }
  $('sourceReview').onchange=sourceReviewChange;
  $('sourceSide').onchange=sourceReviewChange;
