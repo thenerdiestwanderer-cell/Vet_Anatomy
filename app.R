@@ -1,4 +1,4 @@
-# Vet Anatomy Lab V0.10.2 | unified muscle and tendon display (R 4.0+)
+# Vet Anatomy Lab V0.10.3 | hindlimb source anatomy review (R 4.0+)
 # For private, noncommercial evaluation only; model licensing is mixed.
 if (!requireNamespace('shiny', quietly=TRUE)) install.packages('shiny', repos='https://cloud.r-project.org')
 if (!requireNamespace('shiny', quietly=TRUE)) stop('Shiny is required.')
@@ -441,6 +441,58 @@ local({
  $('cctSide').onchange=focusCct;
  $('cctPick').onchange=()=>{if($('cctPick').checked){$('shoulderPick').checked=false;clearMarkers();$('context').checked=true;update();focusCct();}else clearCctMarkers();};
 
+
+ // Diagnostic mode: inspect untouched upstream geometry, never relabel a
+ // muscle from appearance alone. This mode does not change normal display identities.
+ function sourceReviewAccept(key,side,part){
+  const k=slug(key);
+  if(!k.endsWith('_'+side))return false;
+  const ids=part==='all'?['gm','gl','sdf']:[part];
+  return ids.some(id=>cctSources[id]?.test(k));
+ }
+ function sourceReviewActive(){return active==='muscular'&&$('sourceReview').checked;}
+ function sourceReviewMatch(key){return sourceReviewAccept(key,$('sourceSide').value,$('sourcePart').value);}
+ function sourceReviewStats(){
+  const layer=layers.get('muscular'),side=$('sourceSide').value,rows=[];
+  for(const [key,meshes] of layer?.groups||[]){
+   if(!sourceReviewAccept(key,side,'all'))continue;
+   const box=new THREE.Box3(),sum=V3();let count=0;
+   for(const mesh of meshes){mesh.updateWorldMatrix(true,false);const p=(mesh.userData.baseGeometry||mesh.geometry).getAttribute('position');
+    for(let i=0;i<p.count;i++){const v=V3().fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld);box.expandByPoint(v);sum.add(v);count++;}
+   }
+   rows.push({key,vertices:count,min:box.min.toArray(),max:box.max.toArray(),centroid:count?sum.multiplyScalar(1/count).toArray():null});
+  }
+  return {side,rows,missing:['gm','gl','sdf'].filter(id=>!rows.some(x=>cctSources[id].test(slug(x.key))))};
+ }
+ function sourceReviewReport(){
+  const report=sourceReviewStats();
+  $('sourceReviewNote').textContent=report.rows.map(x=>x.key+' — '+x.vertices+' vertices').join(' · ')+(report.missing.length?' · Missing original source entries: '+report.missing.join(', '):' · All three source names present. Names alone do not establish anatomical identity.');
+  return report;
+ }
+ function sourceReviewChange(){
+  if(!sourceReviewActive()){fillMenu();update();return;}
+  $('candidate').checked=false;applyCandidate();$('shoulderPick').checked=false;$('cctPick').checked=false;clearMarkers();clearCctMarkers();clearSpecimen();
+  selected='';$('isolate').checked=false;$('context').checked=true;fillMenu();update();sourceReviewReport();
+  const box=new THREE.Box3();for(const meshes of targetGroups().values())for(const m of meshes)box.expandByObject(m);
+  if(box.isEmpty())return;
+  const side=$('sourceSide').value,tar=boneMesh('tarsus',side),fem=boneMesh('femur',side);
+  if(tar)box.expandByObject(tar);
+  const center=box.getCenter(V3()),radius=Math.max(box.getSize(V3()).length()/2,.005);
+  const opposite=boneMesh('tarsus',side==='L'?'R':'L');
+  const lat=tar&&opposite?Math.sign(worldSurface(tar).box.getCenter(V3()).x-worldSurface(opposite).box.getCenter(V3()).x):(side==='L'?-1:1);
+  const v=THREE.MathUtils.degToRad(camera.fov),h=2*Math.atan(Math.tan(v/2)*camera.aspect),d=radius/Math.sin(Math.min(v,h)/2)*1.15;
+  direction=new THREE.Vector3(lat||1,0,0);controls.target.copy(center);camera.position.copy(center).addScaledVector(direction,d);
+  camera.near=Math.max(radius/1000,.00001);camera.far=d+10*radius;camera.updateProjectionMatrix();controls.update();
+ }
+ $('sourceReview').onchange=sourceReviewChange;
+ $('sourceSide').onchange=sourceReviewChange;
+ $('sourcePart').onchange=sourceReviewChange;
+ $('sourceExport').onclick=()=>{
+  if(active!=='muscular'||!layers.has('muscular'))return;
+  const report=sourceReviewReport(),blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='canine-crus-source-audit-'+report.side+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ };
+
  // Source-inventory checks are not geometric or clinical validation.
  function renderAudit(){
   const bone=[...(layers.get('skeletal')?.groups.keys()||[])],muscle=[...(layers.get('muscular')?.groups.keys()||[])];
@@ -515,7 +567,7 @@ local({
   hiddenList.replaceChildren(new Option('Select a hidden muscle',''));
   for(const key of hidden)hiddenList.add(new Option(displayLabel(key),key));
   hiddenList.value=hidden.includes(previous)?previous:'';
-  const ready=active==='muscular'&&!busy&&!specimen,has=ready&&!!list.value;
+  const ready=active==='muscular'&&!busy&&!specimen&&!sourceReviewActive(),has=ready&&!!list.value;
   list.disabled=!ready;hiddenList.disabled=!ready||!hidden.length;
   for(const id of ['soloMuscleBtn','removeMuscleBtn','focusMuscleBtn'])$(id).disabled=!has;
   $('restoreOneBtn').disabled=!ready||!hiddenList.value;
@@ -526,7 +578,7 @@ local({
  }
  function selectMuscle(key){if(active!=='muscular'||!targetGroups().has(key))return false;clearSpecimen();selected=key;update();return true;}
  function hideSelectedMuscle(){
-  if(active!=='muscular'||!selected||!targetGroups().has(selected)||specimen)return;
+  if(sourceReviewActive()||active!=='muscular'||!selected||!targetGroups().has(selected)||specimen)return;
   hiddenMuscles.add(selected);hideHistory.push(selected);selected='';$('isolate').checked=false;fillMenu();update();
  }
  function restoreMuscle(key){
@@ -536,16 +588,16 @@ local({
   hiddenMuscles.clear();hideHistory=[];selected='';$('isolate').checked=false;fillMenu();update();
  }
  function targetGroups(){const result=new Map();for(const [id,layer] of layers){for(const [key,meshes] of layer.groups){const category=id==='skeletal'?(isSesamoid(key)?'sesamoids':'bones'):id;
-  const full=displayIdentity(id,key),target=active==='muscular'?id==='muscular'&&!hiddenMuscles.has(full)&&muscleMatchesFilter(key):tabs[active].includes(category)&&enabled.has(category);if(target){if(!result.has(full))result.set(full,[]);result.get(full).push(...meshes);}}}return result;}
+  const full=displayIdentity(id,key),target=active==='muscular'?id==='muscular'&&(sourceReviewActive()?sourceReviewMatch(key):!hiddenMuscles.has(full)&&muscleMatchesFilter(key)):tabs[active].includes(category)&&enabled.has(category);if(target){if(!result.has(full))result.set(full,[]);result.get(full).push(...meshes);}}}return result;}
  function displayLabel(key){const k=key.substring(key.indexOf('|')+1);return /^dog_muscular_flexor-digitorum-superficialis-pelvic_[LR]$/.test(k)?'Superficial digital flexor ('+(k.endsWith('_L')?'left':'right')+')':label(k);}
- function update(){const candidates=targetGroups(),iso=$('isolate').checked,context=$('context').checked;if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}for(const [id,layer] of layers){for(const [key,meshes] of layer.groups){const full=displayIdentity(id,key),target=candidates.has(full);const boneContext=id==='skeletal'&&active!=='skeletal'&&context;for(const m of meshes){m.visible=!specimen&&((target&&(id==='muscular'?muscleVisible(full,selected,iso,hiddenMuscles):(!iso||!selected||full===selected)))||boneContext);m.material=target&&full===selected?muscleHighlight:(id==='muscular'?m.userData.originalMaterial:mats[id]);}}}
+ function update(){const candidates=targetGroups(),iso=$('isolate').checked,context=$('context').checked;if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}for(const [id,layer] of layers){for(const [key,meshes] of layer.groups){const full=displayIdentity(id,key),target=candidates.has(full)&&(!sourceReviewActive()||id!=='muscular'||sourceReviewMatch(key));const boneContext=id==='skeletal'&&active!=='skeletal'&&context;for(const m of meshes){m.visible=!specimen&&((target&&(id==='muscular'?(sourceReviewActive()||muscleVisible(full,selected,iso,hiddenMuscles)):(!iso||!selected||full===selected)))||boneContext);m.material=target&&full===selected?muscleHighlight:(id==='muscular'?m.userData.originalMaterial:mats[id]);}}}
  menu.value=selected;$('selected').textContent=specimen?'Original STL specimen — unregistered':selected?displayLabel(selected):names[active];$('hideMuscle').disabled=active!=='muscular'||!selected||!!specimen||busy;refreshMuscleManager();}
  function fillMenu(){const candidates=targetGroups();if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}menu.replaceChildren(new Option('All visible structures',''));for(const id of [...candidates.keys()].sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b))))menu.add(new Option(displayLabel(id),id));menu.disabled=candidates.size===0;menu.value=selected;}
  function drawCategories(){const panel=$('categories');panel.replaceChildren();for(const id of tabs[active]){const row=document.createElement('label'),input=document.createElement('input'),avail=availableCategory(id);input.type='checkbox';input.checked=avail&&enabled.has(id);input.disabled=!avail||busy;row.append(input,document.createTextNode(' '+categories[id]+(avail?'':' (not available yet)')));if(!avail)row.className='muted';input.onchange=()=>{if(input.checked)enabled.add(id);else enabled.delete(id);fillMenu();update();frame();};panel.append(row);}panel.hidden=active==='muscular';}
  function frame(dir=direction){direction=dir.clone().normalize();const box=new THREE.Box3();for(const {groups} of layers.values())for(const meshes of groups.values())for(const m of meshes)if(m.visible&&(!($('isolate').checked&&selected)||displayIdentity(m.userData.layer,m.userData.key.slice(m.userData.key.indexOf('|')+1))===selected))box.expandByObject(m);if(specimen)box.expandByObject(specimen);if(box.isEmpty())return;
   const center=box.getCenter(new THREE.Vector3()),r=Math.max(box.getSize(new THREE.Vector3()).length()/2,.005),v=THREE.MathUtils.degToRad(camera.fov),h=2*Math.atan(Math.tan(v/2)*camera.aspect),d=r/Math.sin(Math.min(v,h)/2)*1.10;
   controls.target.copy(center);camera.position.copy(center).addScaledVector(direction,d);camera.near=Math.max(r/1000,.00001);camera.far=d+10*r;camera.updateProjectionMatrix();controls.update();}
- async function switchTab(id){clearCctMarkers();$('cctPick').checked=false;clearMarkers();clearSpecimen();$('muscleTools').hidden=id!=='muscular';$('muscleTools').style.display=id==='muscular'?'block':'none';const ticket=++request;active=id;selected='';busy=true;$('isolate').checked=false;$('context').checked=id!=='skeletal';$('context').disabled=id==='skeletal';for(const b of document.querySelectorAll('[data-layer]')){const current=b.dataset.layer===id;b.classList.toggle('active',current);b.setAttribute('aria-pressed',String(current));}
+ async function switchTab(id){$('sourceReview').checked=false;clearCctMarkers();$('cctPick').checked=false;clearMarkers();clearSpecimen();$('muscleTools').hidden=id!=='muscular';$('muscleTools').style.display=id==='muscular'?'block':'none';const ticket=++request;active=id;selected='';busy=true;$('isolate').checked=false;$('context').checked=id!=='skeletal';$('context').disabled=id==='skeletal';for(const b of document.querySelectorAll('[data-layer]')){const current=b.dataset.layer===id;b.classList.toggle('active',current);b.setAttribute('aria-pressed',String(current));}
   drawCategories();fillMenu();update();status.textContent='Loading '+names[id]+'…';const needed=id==='muscular'?['muscular']:tabs[id].filter(c=>c!=='bones'&&c!=='sesamoids'&&window.vetAvailable[c]);const errors=[];
   for(const part of needed){if(!window.vetAvailable[part])continue;try{await load(part);}catch(e){errors.push(part+': '+e.message);}}
   if(ticket!==request)return;busy=false;if(id==='muscular'){applyCandidate();makeShoulders();makeCct(false);}drawCategories();fillMenu();update();frame();renderAudit();const count=targetGroups().size;
@@ -560,7 +612,7 @@ local({
  for(const b of document.querySelectorAll('[data-dir]'))b.onclick=()=>frame(new THREE.Vector3(...directions[b.dataset.dir]));
  for(const b of document.querySelectorAll('[data-layer]'))b.onclick=()=>switchTab(b.dataset.layer);
  $('muscleGroup').onchange=()=>{clearSpecimen();selected='';$('isolate').checked=false;fillMenu();update();};
- $('candidate').onchange=()=>{clearSpecimen();applyCandidate();update();frame();};
+ $('candidate').onchange=()=>{if(sourceReviewActive())$('candidate').checked=false;clearSpecimen();applyCandidate();update();frame();};
  $('hideMuscle').onclick=hideSelectedMuscle;
  $('restoreMuscles').onclick=restoreAllMuscles;
  $('muscleList').onchange=()=>{const key=$('muscleList').value;if(key)selectMuscle(key);else{selected='';$('isolate').checked=false;update();}};
@@ -587,7 +639,7 @@ local({
   specimen=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:0xa64d45,roughness:.8,side:THREE.DoubleSide}));scene.add(specimen);$('sourceNote').textContent=file.name+' · '+(geometry.getAttribute('position').count/3).toLocaleString()+' STL triangles · native shape, display normalized; orientation and position NOT registered. Return to atlas to use anatomical views.';update();frame();
  }catch(e){$('sourceNote').textContent='STL could not load: '+e.message;}};
  const ray=new THREE.Raycaster(),p=new THREE.Vector2();let start;
- renderer.domElement.addEventListener('pointerdown',e=>start=[e.clientX,e.clientY]);renderer.domElement.addEventListener('pointerup',e=>{if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;const b=renderer.domElement.getBoundingClientRect();p.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(p,camera);if(cctPick(ray)||shoulderPick(ray))return;const hit=ray.intersectObjects([...targetGroups().values()].flat().filter(m=>m.visible),false)[0];if(hit){selected=displayIdentity(hit.object.userData.layer,hit.object.userData.key.slice(hit.object.userData.key.indexOf('|')+1));update();}});
+ renderer.domElement.addEventListener('pointerdown',e=>start=[e.clientX,e.clientY]);renderer.domElement.addEventListener('pointerup',e=>{if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;const b=renderer.domElement.getBoundingClientRect();p.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(p,camera);if(sourceReviewActive()||cctPick(ray)||shoulderPick(ray))return;const hit=ray.intersectObjects([...targetGroups().values()].flat().filter(m=>m.visible),false)[0];if(hit){selected=displayIdentity(hit.object.userData.layer,hit.object.userData.key.slice(hit.object.userData.key.indexOf('|')+1));update();}});
  await load('skeletal');await switchTab('skeletal');
  }catch(e){status.textContent='Viewer failed: '+e.message+'. Check internet access and WebGL.';console.error(e);}
 })();
@@ -598,7 +650,7 @@ local({
     tags$head(tags$title('Vet Anatomy Lab'),
       tags$style(HTML('body{background:#f3f5f6;color:#23313a} .container-fluid{max-width:1500px;margin:auto;padding:22px} #view{height:65vh;min-height:350px;border:1px solid #d6dde0;border-radius:10px;overflow:hidden} #view canvas{display:block} .tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0} #structure{max-width:320px;padding:7px} button{background:white;border:1px solid #cbd5d9;border-radius:6px;padding:7px 12px} button.active{background:#176d60;border-color:#176d60;color:white} .muted{color:#5c6b73;font-size:13px} label{margin:0}')),
       tags$script(type='importmap',HTML('{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}'))),
-    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.10.2 unified muscle display'),
+    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.10.3 hindlimb source review'),
     tags$details(tags$summary('Round 1 — anatomy references and coverage audit'),
       tags$p('Inventory checks only. Source references are for independent comparison, not certification of 3D surfaces. The original anatomy is the default; experimental tendon widening is opt-in. Original atlas vertices are unchanged; new experimental shoulder candidates are reported separately.'),
       tags$table(tags$tbody(id='auditRows')),
@@ -617,6 +669,13 @@ local({
         tags$option(value='forelimb','Major thoracic limb muscles'),tags$option(value='shoulder','Shoulder & extrinsic'),tags$option(value='arm','Brachium'),tags$option(value='forearm','Antebrachium')),
         tags$label(tags$input(id='candidate',type='checkbox'),' Preview experimental tendon shape'),tags$button(type='button',id='hideMuscle','Hide selected muscle'),tags$button(type='button',id='restoreMuscles','Restore muscles')),
       tags$p(id='editNote',class='muted'),
+      tags$details(open=NA,tags$summary('Hindlimb source anatomy review'),
+        tags$p('Diagnostic view only: displays untouched source meshes with reconstructed overlays and experimental deformation excluded. Source names are not anatomical validation. Normal muscle grouping is unchanged.'),
+        tags$div(class='tools',tags$label(tags$input(id='sourceReview',type='checkbox'),' Inspect original source muscles'),
+          tags$select(id='sourceSide',tags$option(value='L','Left limb'),tags$option(value='R','Right limb')),
+          tags$select(id='sourcePart',tags$option(value='all','Compare all three source meshes'),tags$option(value='gm','Original medial gastrocnemius'),tags$option(value='gl','Original lateral gastrocnemius'),tags$option(value='sdf','Original superficial digital flexor')),
+          tags$button(type='button',id='sourceExport','Export source geometry audit')),
+        tags$p(id='sourceReviewNote',class='muted','Open Muscles and enable source review.')),
       tags$details(open=NA,tags$summary('Common calcaneal tendon — bilateral reconstruction'),
         tags$p('The gastrocnemius and superficial digital flexor remain separate. Biceps femoris, semitendinosus and gracilis each have their own tendon extending to the calcaneal surface, with no standalone accessory tendon mesh. This display preserves their identities even where contributions may merge anatomically. The original source meshes and other insertions are unchanged. The grouped tarsal mesh uses an estimated tuber landmark.'),
         tags$div(class='tools',tags$button(type='button',id='cctBuild','Build calcaneal tendons'),
