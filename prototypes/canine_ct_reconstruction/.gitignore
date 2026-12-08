@@ -1,0 +1,9 @@
+output/
+*.nrrd
+*.nii
+*.nii.gz
+*.dcm
+*.stl
+*.glb
+*.npz
+__pycache__/
