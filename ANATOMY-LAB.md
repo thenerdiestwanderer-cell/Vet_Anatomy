@@ -15,6 +15,26 @@ Select a bone or muscle in the atlas before opening **Anatomy lab** to inspect t
 
 The study cards are provisional. Compare the dog-specific sections in the [NC State dissection guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/) and [Minnesota lab guide](https://open.lib.umn.edu/dogcatanatomylabguide/). A regional artery list does not establish each muscle's blood supply. Treat origins, insertions, layers and branch assignments as review targets.
 
+## Assess the model in R
+
+Run `source("app.R", encoding="UTF-8", keep.source=TRUE)` from the checkout. For the raw GitHub version use the same arguments with the raw URL. Open **Anatomy lab → Assess**. The first visit checks the geometry and loads the movement reference. Allow time for the scan. If the movement download fails, the other groups remain available. Reopen Assess to retry. Use the default model for review. A change to the heel or shoulder landmarks requires reopening the default model.
+
+1. Start at **Extrinsic junctions → Latissimus dorsi (left) · end**. Rotate the model, choose **See through belly** to inspect the taper underneath the traced surface, then compare **Start** and **End**. **Swap side** opens the other side where a matching part exists. Each side and end has its own record.
+2. Choose **Compare a specimen photo** to open a local image, ZIP or DOCX. Verify the species, side, view and layer. Follow the attachment from the muscle belly into its tendon or sheet. Compare shape and course with a separate specimen or dissection. A reference used to build a part can help with orientation. It cannot independently validate that part.
+3. Choose **Looks right** for a visual impression, or **Needs correction** and record the specific landmark and discrepancy. For example, describe whether the tendon reaches the wrong digit or the transition extends past a named bone. Use **Independently confirmed** only after checking the actual surface and resolving flags. Record the reviewer, date, stable source and figure or specimen ID, specific landmarks and findings. Attest to the comparison. The app cannot judge whether the evidence is adequate.
+4. Press **Record assessment** for each structure. Choose **Next pending** to move through the current group. **Progress by group → Next atlas flag** cycles through the flagged source entries. Only independent confirmations count toward the six separate 96% requirements. A progress total measures documentation coverage. Changing a decision to **Pending** and recording it removes that entry.
+5. Choose **Save review file** before quitting. Verify the JSON download. Use **Resume** on the same version to reopen the file. Photos are excluded. Notes stay in the current browser tab until you download a file. Keep the file private. A different app or atlas revision invalidates the file. Conflicting decisions require reconciliation before combining reviews.
+
+The assessment covers available surfaces only. The original atlas checklist still identifies omissions. Movement entries show the pinned rest surfaces. Check relevant joint behavior in **Move** as well. Software checks, a general statement of approval and teaching notes do not verify the anatomical landmarks on a particular model.
+
+### Review priorities for the current rest model
+
+| Area | Observed on the model | What to check independently |
+| --- | --- | --- |
+| Heel | At the first section past half the gastrocnemius trunk length, its shortest opposing diameter was about 4.07 mm on both sides. The superficial digital flexor measured about 1.83 mm at the nearest center height, within 0.31 mm. | [Greyhound dissection and ultrasound](https://pubmed.ncbi.nlm.nih.gov/16229435/) found 2.4–3.2 mm thickness at mid-tendon. Check the cross-section level, scan plane, tendon grouping and animal size. The reconstructed wrap and trunk have different paths. These are review priorities without a diagnostic cutoff. |
+| Stifle | In the model's lateral projection, patellar ligament endpoints span 25.83 mm and the two patellar tendon contact points span 15.38 mm. Their ratio is 1.68. Using vertical bone extrema changes the estimate to 1.40. | Verify both patellar poles and the tibial tuberosity on a matched projection. The [measurement protocol](https://pmc.ncbi.nlm.nih.gov/articles/PMC10257465/) and [weight-group study](https://pubmed.ncbi.nlm.nih.gov/31756752/) illustrate the effect of landmark definitions and subject size. The model estimates do not establish patellar alignment. |
+| Elbow | Both ulnar slips end on the proximal ulna. Contact alone does not locate the ulnar tuberosity. | Follow both heads relative to the medial coronoid process and radial head using a separate specimen. See the [canine biceps and brachialis cadaver study](https://pubmed.ncbi.nlm.nih.gov/20422120/). |
+
 ## Extrinsic muscles and related pelvic attachments
 
 Open **Anatomy lab → Extrinsic** and choose a region, side and muscle. **Trace a part** isolates an individual head, slip or the common iliopsoas tendon. **Zoom to start** and **Zoom to end** follow the course in model order. **Fit view** returns to the full course. With **Skeleton** set to **Auto**, the app hides bone in tight close-ups of serratus, rhomboideus and quadratus lumborum. **Fit view** and the start and end course views restore the regional skeleton. Choose a manual skeleton option to keep regional bones, attachment bones or soft tissue alone throughout.
@@ -140,7 +160,8 @@ Use the existing [regression instructions](COMPARISON.md) for the 11 interaction
 
 ```sh
 python tests/integration.py
-python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 2385773314
+python tests/assessment.py
+python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 1395533388
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result
 ```
@@ -153,7 +174,11 @@ Each family has 300 fixed, independently sampled scenarios under its generator. 
 
 Require a one-sided exact binomial lower bound of at least 96% **in each family**. Bonferroni divides 0.05 by six for 95% simultaneous coverage under independent draws within each family. At 300 trials, 296 passes meet the rule and 295 do not. This describes scenario reliability under the test generators on this setup. It cannot estimate performance on a population of animals, browsers or users.
 
+The assessment browser test checks all selectable entries, save and restore, the mobile layout and exclusion of private note text from Shiny messages. The test uses temporary synthetic data and deletes it on exit.
+
 ### Independent anatomy requirement
+
+To check one complete review file against the corresponding QA run, use `python tests/confirmation.py ../qa-result /private/path/assessment.json`. This reads the browser export directly and leaves the separate CSV unchanged. Use one file containing the combined decisions. The checker rejects duplicates, unknown entries, incomplete confirmations and mismatched revisions. The app uses the same SHA-256 input as the QA run, comprising the UTF-8 app source and both atlas files. Use unchanged LF line endings for a portable file. The check without a JSON argument uses the CSV workflow below.
 
 The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 102 of the 106 additional attachment segments, all 24 junctions, 66 of 68 extrinsic and related components, 127 of 132 extrinsic contact zones and 408 of the 425 movement surfaces. Each group must reach 96% separately. Even 23 of 24 junctions would fall below that cutoff. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
 

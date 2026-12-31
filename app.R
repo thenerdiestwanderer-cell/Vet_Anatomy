@@ -2810,6 +2810,7 @@ function prepareSurface(mesh,bone,tendon){
   $('extraProximal').onclick=()=>showInterface(0);$('extraDistal').onclick=()=>showInterface(1);
   $('extraOrigin').onclick=()=>frameGirdle(0);$('extraInsertion').onclick=()=>frameGirdle(1);
   function fit(){
+   if(mode==='Assess'&&assessCurrent)return focusAssessment();
    if(mode==='Extrinsic')return frameGirdle();
    if(routes.length)return fitAttachments();
    const box=mode==='Dissect'?bounds:new THREE.Box3().setFromObject(mode==='Move'?rig.group:meshes.get(pick.value),true);
@@ -3064,6 +3065,7 @@ function prepareSurface(mesh,bone,tendon){
     const result=await inspectAtlas(new Map(meshes),MeshBVH,async i=>{
      if(token!==scanId)throw Error('Cancelled');
      $('scanState').textContent='Checking surface '+(i+1)+'…';
+     if(mode==='Assess')$('assessStatus').textContent='Checking atlas geometry · '+(i+1)+' of '+meshes.size+'…';
      await new Promise(r=>setTimeout(r,0));
     });
     if(token!==scanId)return;
@@ -3099,7 +3101,7 @@ function prepareSurface(mesh,bone,tendon){
      m.geometry=trim?paw.proximal:estimate?paw.combined:m.userData.source;
     }
     m.visible=dissect?!hidden.has(key)&&(bone||(description(key)?.depth||1)>=+$('labPeel').value):
-     selected||(mode==='Review'&&targets.has(key));
+     selected||((mode==='Review'||mode==='Assess')&&targets.has(key));
     if(m.userData.owner){
      const unit=paws.get(m.userData.owner);
      m.geometry=unit&&pawEnabled('hind',key.slice(-1))&&(dissect||mode==='Study')?
@@ -3132,6 +3134,277 @@ function prepareSurface(mesh,bone,tendon){
    if(routes.length)drawAttachments();
    showGuide(card);showReport();mark();
   }
+  // Local assessments use the same sided identifiers as tests/confirmation.py.
+  const photoHome=$('photoHome'),groupPick=$('assessGroup'),itemPick=$('assessItem');
+  const status=$('assessStatus'),result=$('assessResult'),form=$('assessForm');
+  const inputs=Object.fromEntries([...form.querySelectorAll('[data-entry]')].map(e=>[e.dataset.entry,e]));
+  const records=new Map(),assessmentRest=new THREE.Group(),selectedMaterial=materialFor(0x067e76);
+  world.add(assessmentRest);
+  const sizes={Interfaces:132,Extrinsic:68,Junctions:24,Attachments:106,Atlas:256,Movement:425};
+  const title={Interfaces:'Extrinsic junctions',Extrinsic:'Extrinsic muscles and tendons',Junctions:'Intrinsic junctions',
+   Attachments:'Attachment paths',Atlas:'Atlas surfaces',Movement:'Movement surfaces at rest'};
+  const idFor=(view,surface)=>view+'|'+surface;
+  let groups,assessCurrent,assessmentTarget,unsaved=false,editing=false,loading=false;
+  const assessmentName=key=>readable(key.replace(/^m_/,'').replace(/_([LR]) \/ /,(_,s)=>s==='L'?' (left) / ':' (right) / ')).replace(' / start',' · start').replace(' / end',' · end');
+  // Reference links are prompts for comparison. Never prefill evidence or a decision.
+  function referenceFor(row){
+   const name=row.surface;
+   if(/gastrocnemius-common-trunk|superficial-digital-flexor-wrap/.test(name))
+    return ['Check whether the superficial flexor and gastrocnemius are distinct at the same level. Greyhound ultrasound found 2.4–3.2 mm thickness at mid-tendon. Match the plane and account for size.', 'https://pubmed.ncbi.nlm.nih.gov/16229435/'];
+   if(name.includes('patellar-ligament'))
+    return ['Identify both patellar poles and the tibial tuberosity. The measured ratio depends on which points and projection you use.', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10257465/#fig1'];
+   if(/^flexors_/.test(name))
+    return ['Check the ulnar tuberosity and the neighboring medial coronoid process. Follow both branches.', 'https://pubmed.ncbi.nlm.nih.gov/20422120/'];
+   if(row.part)return ['Check the group attachment and the individual part. The surface trace is an estimate.', $('extraRef').href];
+   const chapter=description(row.owner||name)?.chapter;
+   if(chapters[chapter])return ['Compare the canine landmarks with a separate specimen.',chapters[chapter]];
+   return [null,null];
+  }
+  function inventory(){
+   const list={};
+   for(const k in sizes)list[k]=new Map();
+   const add=(view,surface,row,extra={})=>{
+    list[view].set(surface,{view,surface,id:idFor(view,surface),flags:row.flags||[],...extra});
+   };
+   for(const [key,r] of Object.entries(report.rows))add('Atlas',key,r,{tip:r.targets.map(t=>t.role+' · '+readable(t.target)).join(' / ')});
+   for(const [key,r] of Object.entries(report.attachments.rows)){
+    if(!r.existing)add('Attachments',key,r,{path:key,owner:r.from});
+   }
+   for(const [key,r] of Object.entries(report.junctions))add('Junctions',key,r,{path:paws.get(key).origins[0].key,owner:key});
+   for(const [key,r] of Object.entries(report.extrinsic)){
+    add('Extrinsic',key,r,{part:key});
+    r.interfaces.forEach((b,end)=>add('Interfaces',key+' / '+(end?'end':'start'),b,{part:key,end}));
+   }
+   if(dog)for(const name of [...dog.muscles.keys(),...dog.bones.keys()])add('Movement',name,{});
+   for(const [k,n] of Object.entries(sizes)){
+    if(k==='Movement'&&!dog)continue;
+    if(list[k].size!==n)throw Error('Incomplete '+title[k]+' inventory.');
+   }
+   return list;
+  }
+  async function openAssessment(){
+   if(loading)return;
+   loading=true;assessCurrent=null;$('assessReady').hidden=true;
+   $('labFrame').disabled=true;atlas.visible=false;mark();
+   $('labCaption').textContent='Preparing assessment';
+   status.textContent='Checking atlas geometry and loading the movement reference…';
+   try{
+    if([...cctRecords.values()].some(r=>r.manual)||[...shoulderRecords.values()].some(r=>r.manual.some(Boolean)))
+     throw Error('Reopen the default model before assessing edited landmarks.');
+    if(!window.vetReviewId)throw Error('Open app.R with source and keep.source=TRUE to identify this model.');
+    if(!report&&$('scan').disabled)throw Error('Atlas check running. Choose Assess when it finishes.');
+    await Promise.all([report||$('scan').onclick(),loadRig().catch(()=>null)]);
+    if(!modal.open||mode!=='Assess')return;
+    if(!report)throw Error($('scanState').textContent);
+    groups=inventory();
+    const previous=groupPick.value;
+    groupPick.replaceChildren();
+    for(const k in sizes){
+     const option=new Option(title[k],k);option.disabled=!groups[k].size;groupPick.add(option);
+    }
+    groupPick.value=groups[previous]?.size?previous:'Interfaces';
+    if(!extraParts.length)openGirdle();
+    pick.replaceChildren();
+    for(const k of meshes.keys())pick.add(new Option(readable(k),k));
+    status.textContent=dog?'':'Movement model unavailable. Reopen Assess to retry.';
+    $('assessReady').hidden=false;
+    listAssessments(itemPick.value||'Latissimus dorsi_L / end');
+   }catch(e){status.textContent=e.message;$('labCaption').textContent='Assessment unavailable';}
+   finally{loading=false;}
+  }
+  function progress(){
+   const totals=[];
+   for(const [k,n] of Object.entries(sizes)){
+    const rows=[...records.values()].filter(r=>r.view===k);
+    const count=rows.filter(r=>r.decision==='confirmed').length;
+    const summary=count+' / '+n+' confirmed · '+(100*count/n).toFixed(1)+'% · need '+Math.ceil(.96*n);
+    totals.push(title[k]+'\n'+summary);
+    if(k===groupPick.value){
+     $('assessCount').textContent=summary+' · '+rows.length+' assessed';
+     $('assessBar').max=n;$('assessBar').value=count;
+    }
+   }
+   $('assessTotals').querySelector('div').textContent=totals.join('\n');
+  }
+  function entryLabel(row){
+   const decision=records.get(row.id)?.decision;
+   const icon={visual:'Seen',correction:'Fix',confirmed:'Confirmed'}[decision];
+   return assessmentName(row.surface)+(icon?' · '+icon:row.flags.length?' · Flag':'');
+  }
+  function listAssessments(preferred){
+   const list=groups[groupPick.value];
+   itemPick.replaceChildren();
+   for(const row of list.values())itemPick.add(new Option(entryLabel(row),row.surface));
+   if(list.has(preferred))itemPick.value=preferred;
+   showAssessment();
+  }
+  function focusAssessment(){
+   const r=assessCurrent;
+   if(r.part){
+    frameGirdle();
+    if(r.end!==undefined)showInterface(r.end);
+    if(!smallJunction){$('extraBones').value='ends';drawGirdle(false);}
+   }else if(r.path){
+    if(r.view==='Junctions')viewUnit(routes.find(p=>p.key===r.path),'junction');
+    else if(unitView())viewUnit(routes.find(p=>p.key===r.path),'origin');
+    else fitAttachments();
+   }else{
+    const box=new THREE.Box3().setFromObject(assessmentTarget,true);
+    focus(box.getCenter(V3()),box.getSize(V3()).length(),/_R(?:$|[_.(0-9])/.test(r.surface)?'R':'L');
+   }
+  }
+  function showAssessment(){
+   const row=groups[groupPick.value].get(itemPick.value);
+   assessCurrent=null;clearAttachments();result.textContent='';editing=false;
+   const entry=records.get(row.id),name=row.surface;
+   $('assessResult').textContent='';
+   $('assessForm').hidden=false;
+   const now=new Date(),today=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+   inputs.decision.value=entry?.decision||'pending';inputs.independent.checked=entry?.independent==='yes';
+   inputs.reviewer.value=entry?.reviewer||inputs.reviewer.value;inputs.date.value=entry?.date||today;
+   for(const k of ['landmarks','evidence'])inputs[k].value=entry?.[k]||'';
+   $('assessAttest').hidden=inputs.decision.value!=='confirmed';
+   $('assessFlag').textContent=row.flags.join(' · ');
+   const twin=name.replace(/_([LR])(?=$|[ ._(0-9])/,(_,s)=>s==='L'?'_R':'_L');
+   $('assessTwin').disabled=twin===name||!groups[row.view].has(twin);
+   $('assessTwin').value=twin;
+   $('assessEnds').hidden=row.end===undefined;
+   for(const [i,id] of ['assessStart','assessEnd'].entries())$(id).classList.toggle('active',row.end===i);
+   progress();
+   const movement=row.view==='Movement';
+   assessmentRest.visible=movement;atlas.visible=!row.part&&!movement;girdle.visible=!!row.part;
+   let tip=row.tip;
+   try{
+    if(row.part){
+     const r=extraParts.find(p=>p.key===row.part);
+     laterality.value=r.side;region.value=Object.hasOwn(fore,r.group)?'fore':'hind';chooseRegion();
+     muscle.value=r.group;chooseGroup();component.value=r.name;
+     tissue.value=$('assessInside').classList.contains('active')&&row.end!==undefined?'inside':'intact';
+     $('extraBones').value='auto';$('extraTrace').checked=true;fascia.checked=false;drawGirdle();
+     tip=$('extraRoute').textContent;
+    }else if(movement){
+     assessmentRest.clear();
+     const g=dog.bones.get(name)||dog.muscles.get(name);
+     assessmentTarget=new THREE.Mesh(g,selectedMaterial);
+     assessmentRest.add(assessmentTarget);
+     for(const [k,bone] of dog.bones)if(k!==name)assessmentRest.add(new THREE.Mesh(bone,context));
+     tip='Teal marks the rest surface. Check side, contours and relationships to the skeleton. Use Move to examine joint motion.';
+    }else if(row.path){
+     const key=row.path,region=key.startsWith('origin_')?(paws.get(row.owner).region==='paw'?'rootsFore':'rootsHind'):key.split('_')[0];
+     attachments.value=region+'_'+key.slice(-1);$('showBoundary').checked=true;attachments.onchange();
+     slip.value=key;
+     if(slip.value!==key)throw Error('Path missing from this model.');
+     selectSlip();tip=row.view==='Junctions'?$('junctionNote').textContent:$('attachmentDetail').textContent;
+    }else{
+     pick.value=name;drawAtlas();assessmentTarget=meshes.get(name);
+    }
+    assessCurrent=row;focusAssessment();
+    if(row.end!==undefined)tip+=' · '+$('extraDetail').textContent;
+    $('assessTip').textContent=tip||'Compare the shape, orientation, side and visible landmarks with a separate canine specimen.';
+    const [hint,link]=referenceFor(row);
+    $('assessReference').hidden=!link;
+    $('assessReference').href=link||'';$('assessHint').textContent=hint||'';
+    $('labCaption').textContent=assessmentName(name);
+   }catch(e){
+    assessCurrent=null;result.textContent=e.message;$('labCaption').textContent='Unavailable';
+    $('assessReference').hidden=true;$('assessHint').textContent='';$('assessTip').textContent='';
+   }
+   $('assessSave').disabled=$('labFrame').disabled=!assessCurrent;
+   $('reading').hidden=true;mark();
+  }
+  function checkEntry(r){
+   if(!['visual','correction','confirmed'].includes(r.decision))throw Error('Choose a decision.');
+   for(const key of ['evidence','landmarks','reviewer','date'])if(typeof r[key]!=='string')throw Error('Invalid review fields.');
+   if(r.decision==='confirmed'){
+    if(!r.landmarks.trim()||!r.evidence.trim()||!r.reviewer.trim()||!r.date||r.independent!=='yes')
+     throw Error('Confirmation needs the reviewer, date, source with locator, landmarks and independent comparison.');
+    if(!/^\d{4}-\d\d-\d\d$/.test(r.date)||new Date(r.date).toISOString().slice(0,10)!==r.date)throw Error('Check the date.');
+   }
+  }
+  function canLeave(){
+   if(!editing)return true;
+   if(confirm('Discard changes to this entry?')){editing=false;return true;}
+   groupPick.value=assessCurrent.view;itemPick.value=assessCurrent.surface;return false;
+  }
+  form.oninput=()=>{
+   editing=true;result.textContent='Use Record assessment before moving on.';
+   $('assessAttest').hidden=inputs.decision.value!=='confirmed';
+  };
+  inputs.decision.onchange=()=>{inputs.independent.checked=false;};
+  $('assessSave').onclick=()=>{
+   const {view,surface,id}=assessCurrent;
+   const r={view,surface};
+   for(const [k,e] of Object.entries(inputs))r[k]=e.value.trim();
+   r.independent=r.decision==='confirmed'&&inputs.independent.checked?'yes':'no';
+   if(r.decision==='pending')records.delete(id);
+   else{
+    try{checkEntry(r);}catch(e){result.textContent=e.message;return;}
+    records.set(id,r);
+   }
+   editing=false;unsaved=true;
+   itemPick.selectedOptions[0].text=entryLabel(assessCurrent);
+   progress();result.textContent='Recorded in this tab. Save the review file before leaving.';
+  };
+  function navigate(key){
+   if(!canLeave())return;
+   itemPick.value=key;showAssessment();
+  }
+  groupPick.onchange=()=>{if(canLeave())listAssessments();};
+  itemPick.onchange=()=>navigate(itemPick.value);
+  $('assessPrev').onclick=()=>navigate(itemPick.options[(itemPick.selectedIndex+itemPick.length-1)%itemPick.length].value);
+  $('assessNext').onclick=()=>{
+   for(let i=1;i<itemPick.length;i++){
+    const key=itemPick.options[(itemPick.selectedIndex+i)%itemPick.length].value;
+    if(!records.has(idFor(groupPick.value,key)))return navigate(key);
+   }
+   result.textContent='No other pending entries in this group.';
+  };
+  $('nextFlag').onclick=()=>{
+   const list=[...groups.Atlas.values()].filter(r=>r.flags.length);
+   if(!list.length||!canLeave())return;
+   const i=list.indexOf(assessCurrent);
+   groupPick.value='Atlas';listAssessments(list[(i+1)%list.length].surface);
+  };
+  $('assessTwin').onclick=()=>navigate($('assessTwin').value);
+  for(const [i,id] of ['assessStart','assessEnd'].entries())$(id).onclick=()=>navigate(assessCurrent.part+(i?' / end':' / start'));
+  $('assessInside').onclick=()=>{
+   const inside=$('assessInside').classList.toggle('active');
+   tissue.value=inside?'inside':'intact';drawGirdle(false);
+   $('assessInside').textContent=inside?'Intact muscle':'See through belly';
+  };
+  $('assessExport').onclick=()=>{
+   if(editing){status.textContent='Record the current entry before exporting.';return;}
+   const data={revision:window.vetReviewId,entries:[...records.values()]};
+   const a=document.createElement('a');
+   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+   a.download='canine-assessment-'+data.revision.slice(0,10)+'.json';a.click();
+   setTimeout(()=>URL.revokeObjectURL(a.href),2000);unsaved=false;
+   status.textContent='Download requested. Keep the JSON private. Photos are excluded.';
+  };
+  const resume=document.createElement('input');resume.type='file';resume.accept='.json';
+  $('assessResume').onclick=()=>{if(!editing)resume.click();else status.textContent='Record the current entry before resuming.';};
+  resume.onchange=async()=>{
+   const file=resume.files[0];resume.value='';if(!file)return;
+   try{
+    if(file.size>16*1024*1024)throw Error('Review file too large.');
+    const data=JSON.parse(await file.text()),restored=new Map();
+    if(data.revision!==window.vetReviewId)throw Error('Review belongs to a different model version.');
+    if(!Array.isArray(data.entries))throw Error('Invalid assessment file.');
+    for(const r of data.entries){
+     const key=idFor(r.view,r.surface);
+     if(!groups[r.view]?.has(r.surface)||restored.has(key))throw Error('Unknown or duplicate entry. Load all groups before resuming.');
+     checkEntry(r);
+     const old=records.get(key);
+     if(old&&JSON.stringify(old)!==JSON.stringify(r))throw Error('Conflicting entry. Save your file and resume in a fresh tab.');
+     restored.set(key,r);
+    }
+    for(const [k,r] of restored)records.set(k,r);
+    listAssessments(itemPick.value);
+    status.textContent='Restored '+restored.size+' entries.';
+   }catch(e){status.textContent=e.message;}
+  };
+  modal.addEventListener('cancel',e=>{if(!canLeave())e.preventDefault();});
+  window.addEventListener('beforeunload',e=>{if(unsaved||editing){e.preventDefault();e.returnValue='';}});
   function pause(){playing=false;$('play').textContent='Play';}
   function move(angles){
    rig.pose(angles);
@@ -3164,16 +3437,24 @@ function prepareSurface(mesh,bone,tendon){
    if(dirty){canvas.render(world,camera);dirty=false;}
   }
   async function change(next,id=pick.value){
+   if(mode==='Assess'&&!canLeave())return;
    pause();clearAttachments();mode=next;
    for(const b of modal.querySelectorAll('[data-mode]')){
     const on=b.dataset.mode===next;
     b.classList.toggle('active',on);b.setAttribute('aria-pressed',on);$('lab'+b.dataset.mode).hidden=!on;
    }
+   assessmentRest.visible=false;
+   if(mode!=='Assess')photoHome.after($('photoTool'));
    const moving=mode==='Move';
    girdle.visible=mode==='Extrinsic';
    atlas.visible=!moving&&!girdle.visible;$('labChoice').hidden=!atlas.visible;
    if(lines)lines.visible=false;
    if(rig)rig.group.visible=moving;
+   if(mode==='Assess'){
+    $('labChoice').hidden=$('reading').hidden=true;
+    $('assessPicture').append($('photoTool'));
+    return openAssessment();
+   }
    if(girdle.visible){
     $('reading').hidden=true;$('labFrame').disabled=false;
     try{openGirdle();}catch(e){$('labCaption').textContent='Model unavailable. '+e.message;mark();}
@@ -3242,7 +3523,7 @@ function prepareSurface(mesh,bone,tendon){
     m.visible&&m.material.opacity>0&&m.material.clippingPlanes.every(p=>p.distanceToPoint(point)>=0));
    if(hit){pick.value=hit.object.name;drawAtlas();}
   });
-  $('labClose').onclick=()=>modal.close();
+  $('labClose').onclick=()=>{if(canLeave())modal.close();};
   modal.onclose=()=>{clearAttachments();clearPhotos();pause();canvas.setAnimationLoop(null);scanId++;};
   function open(){
    for(const m of meshes.values()){(m.userData.source||m.geometry).dispose();m.material.dispose();}
@@ -3286,6 +3567,31 @@ function prepareSurface(mesh,bone,tendon){
  }catch(e){status.textContent='Viewer failed: '+e.message+'. Check internet access and WebGL.';console.error(e);}
 })();
 )---"
+  # Match tests/release.py. Only a digest leaves R, never a reviewer's notes.
+  assessment_id <- function() {
+    frame <- Filter(function(f) exists('ofile', f, inherits=FALSE), rev(sys.frames()))
+    frame <- if (length(frame)) frame[[1]] else NULL
+    path <- frame$ofile
+    if (is.null(path)) path <- 'app.R'
+    if (!is.character(path) || length(path)!=1L) return('')
+    if (is.character(frame$lines) && length(frame$lines)) {
+      script <- charToRaw(enc2utf8(paste0(paste(frame$lines, collapse='\n'), '\n')))
+    } else if (file.exists(path)) {
+      script <- readBin(path, 'raw', file.size(path))
+    } else if (startsWith(path,'https://raw.githubusercontent.com/thenerdiestwanderer-cell/Vet_Anatomy/') &&
+               endsWith(path,'/app.R')) {
+      con <- url(path, 'rb'); on.exit(close(con))
+      script <- readBin(con, 'raw', 2000000L)
+    } else return('')
+    if (!grepl(enc2utf8(js), rawToChar(script), fixed=TRUE, useBytes=TRUE)) return('')
+    for (name in c('skeletal.glb','muscular.glb')) {
+      f <- file.path(folder,name)
+      script <- c(script,readBin(f,'raw',file.size(f)))
+    }
+    digest::digest(script, algo='sha256', serialize=FALSE)
+  }
+  review_id <- tryCatch(assessment_id(), error=function(e) '')
+  flags <- paste0(flags,'window.vetReviewId="',review_id,'";')
   layer_button <- function(id,label) tags$button(type='button',disabled=NA,`data-layer`=id,`aria-pressed`='false',label)
   view_button <- function(id,label) tags$button(type='button',`data-dir`=id,label)
   ui <- fluidPage(
@@ -3330,6 +3636,18 @@ function prepareSurface(mesh,bone,tendon){
 #lab button:disabled{opacity:.55}
 #lab input[type=range]{accent-color:#126b5e;width:100%}
 #labReport,#scanState,#labLegend{white-space:pre-line;overflow-wrap:anywhere}
+#labAssess{overflow-wrap:anywhere}
+#labAssess summary{cursor:pointer;font-weight:600;color:#11675e;margin:12px 0}
+#labAssess progress{width:100%;height:10px;accent-color:#176d60}
+#labAssess .rowLab{margin:8px 0}
+#labAssess button{font-size:13px;padding:7px 9px}
+#labAssess label{font-size:14px;min-width:0}
+#assessForm .rowLab label{flex:1;margin:0}
+#assessForm input:not([type=checkbox]),#assessForm textarea{display:block;font:400 14px/1.4 system-ui;width:100%;box-sizing:border-box;min-width:0;padding:8px 6px;border:1px solid #b7c8c9;border-radius:6px;margin-top:4px}
+#assessTip,#assessFlag:not(:empty){border-radius:6px;background:#eaf4f1;color:#14483f;padding:10px;font-size:14px}
+#assessFlag:not(:empty){background:#fff2de;color:#714613}
+#assessTotals div{white-space:pre-line;line-height:1.65}
+#assessStatus,#assessResult{color:#795215;font-weight:600}
 #labNote{border-top:1px solid #dfe6e3;padding-top:10px}
 #lab .key{display:inline-block;border-radius:50%;width:10px;height:10px;margin-right:4px}
 @media(max-width:800px){
@@ -3343,6 +3661,7 @@ function prepareSurface(mesh,bone,tendon){
 <header><strong>Canine anatomy</strong><nav>
 <button data-mode="Review">Review</button><button data-mode="Extrinsic">Extrinsic</button><button data-mode="Fibers">Fibers</button>
 <button data-mode="Move">Move</button><button data-mode="Dissect">Dissect</button><button data-mode="Study">Study</button>
+<button data-mode="Assess">Assess</button>
 </nav><button id="labClose">Close</button></header>
 <main><div id="labPlot">
 <div id="labView" class="rowLab"><button id="labFrame">Fit view</button><button id="labFlip">Opposite side</button></div>
@@ -3350,6 +3669,37 @@ function prepareSurface(mesh,bone,tendon){
 <aside>
 <div id="labChoice"><label for="labPick">Structure</label><select id="labPick"></select>
 <small id="labSource"></small></div>
+<section id="labAssess" hidden>
+<p id="assessStatus" role="status"></p>
+<div id="assessReady" hidden>
+<div class="rowLab"><button id="assessExport">Save review file</button><button id="assessResume">Resume</button></div>
+<details id="assessTotals"><summary>Progress by group</summary><div></div><button id="nextFlag">Next atlas flag</button></details>
+<label for="assessGroup">Review group</label>
+<select id="assessGroup"></select>
+<progress id="assessBar" aria-label="Independently confirmed"></progress>
+<small id="assessCount"></small>
+<label for="assessItem">Structure</label>
+<select id="assessItem"></select>
+<div class="rowLab"><button id="assessPrev">Previous</button><button id="assessNext">Next pending</button><button id="assessTwin">Swap side</button></div>
+<div id="assessEnds" class="rowLab"><button id="assessStart">Start</button><button id="assessEnd">End</button><button id="assessInside">See through belly</button></div>
+<p id="assessTip"></p><p id="assessFlag"></p>
+<small id="assessHint"></small><a id="assessReference" target="_blank" rel="noopener">Anatomy reference ↗</a>
+<div id="assessPicture"></div>
+<details><summary>How to assess</summary>
+<p>Rotate the model. Compare the side, shape, course and attachment landmarks with a labeled dog specimen or dissection. Check the traced boundary from more than one angle. Describe any disagreement and address each flag.</p>
+<p>Use Looks right for a visual impression. Only a documented independent comparison counts toward 96% in each group. The app cannot verify your evidence.</p>
+<p>Save the review file before quitting. Resume it on the same version. Keep it private. Photos stay in this tab and are excluded from the file.</p>
+</details>
+<div id="assessForm">
+<label>Decision<select data-entry="decision"><option value="pending">Pending</option><option value="visual">Looks right · visual check</option><option value="correction">Needs correction</option><option value="confirmed">Independently confirmed</option></select></label>
+<label>Landmarks and findings<textarea data-entry="landmarks" rows="3" maxlength="2000" autocomplete="off" placeholder="Which landmark did you check? What matched or needs correction?"></textarea></label>
+<label>Independent reference<input data-entry="evidence" type="text" maxlength="600" autocomplete="off" placeholder="Specimen ID and image, or source and figure"></label>
+<div class="rowLab"><label>Reviewer<input data-entry="reviewer" type="text" maxlength="120" autocomplete="off"></label><label>Date<input type="date" data-entry="date"></label></div>
+<label id="assessAttest" hidden><input type="checkbox" data-entry="independent"> I checked this structure against independent evidence and resolved any flags.</label>
+<button id="assessSave" class="active">Record assessment</button>
+<p id="assessResult" role="status"></p>
+</div></div>
+</section>
 <section id="labReview">
 <label for="attachments">Tendon attachments</label>
 <select id="attachments"><option value="">Original surfaces</option></select>
@@ -3433,7 +3783,7 @@ function prepareSurface(mesh,bone,tendon){
 <button id="askQuiz">Test me</button>
 <div id="exam" hidden><label for="answer"></label><select id="answer"></select><button id="grade">Check answer</button><p id="mark" role="status"></p></div>
 </section>
-<details id="photoTool"><summary>Compare a specimen photo</summary>
+<span id="photoHome" hidden></span><details id="photoTool"><summary>Compare a specimen photo</summary>
 <p><button id="choosePhoto">Open image, ZIP or DOCX</button></p>
 <small>Images stay in this browser until the lab closes. Opens JPEG, PNG and WebP files.</small>
 <div id="photoArea" hidden><select aria-label="Photo" id="photoList"></select>

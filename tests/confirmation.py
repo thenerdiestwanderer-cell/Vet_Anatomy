@@ -1,5 +1,6 @@
 """Count documented reviews, never infer a confirmation from mesh checks."""
 import csv
+from datetime import date
 import json
 import math
 from pathlib import Path
@@ -55,26 +56,48 @@ def confirmed(rows, revision):
             if (row['independent'] != 'yes' or
                     not all(row[k].strip() for k in ('evidence', 'reviewer', 'landmarks', 'date'))):
                 raise ValueError('Incomplete confirmation for ' + str(key))
+            day = date.fromisoformat(row['date'])
+            if day.isoformat() != row['date']:
+                raise ValueError('Use YYYY-MM-DD for ' + str(key))
             yield key
+
+
+def read_assessments(path, revision, ids):
+    """Check the private Assess export against this run without altering any files."""
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if data.get('revision') != revision or not isinstance(data.get('entries'), list):
+        raise ValueError('Outdated or invalid assessment file.')
+    rows = data['entries']
+    for row in rows:
+        key = (row['view'], row['surface'])
+        if key not in ids or row.get('decision') not in ('visual', 'correction', 'confirmed'):
+            raise ValueError('Unknown entry or decision for ' + str(key))
+        row['revision'] = revision
+    return set(confirmed(rows, revision))
 
 
 if __name__ == '__main__':
     folder = Path(sys.argv[1])
     revision = json.loads((folder / 'trials.json').read_text())['revision']
     entries = list(inventory(folder))
-    path = folder / 'confirmations.csv'
-    if not path.exists():
-        with path.open('x', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(['revision', 'view', 'surface', 'origin', 'review_flags', 'decision',
-                             'independent', 'evidence', 'landmarks', 'reviewer', 'date'])
-            for data in entries:
-                writer.writerow([revision, *data, 'pending', '', '', '', '', ''])
-    with path.open(newline='') as f:
-        reviewed = set(confirmed(csv.DictReader(f), revision))
+    if len(sys.argv) > 3:
+        raise SystemExit('Usage: confirmation.py QA_DIRECTORY [ASSESSMENT.json]')
     all_ids = {(view, name) for view, name, *_ in entries}
-    if reviewed - all_ids:
-        raise ValueError('Unexpected structure')
+    path = folder / 'confirmations.csv'
+    if len(sys.argv) == 3:
+        reviewed = read_assessments(sys.argv[2], revision, all_ids)
+    else:
+        if not path.exists():
+            with path.open('x', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow(['revision', 'view', 'surface', 'origin', 'review_flags', 'decision',
+                                 'independent', 'evidence', 'landmarks', 'reviewer', 'date'])
+                for data in entries:
+                    writer.writerow([revision, *data, 'pending', '', '', '', '', ''])
+        with path.open(newline='') as f:
+            reviewed = set(confirmed(csv.DictReader(f), revision))
+        if reviewed - all_ids:
+            raise ValueError('Unexpected structure')
     ok = True
     for group in ['Atlas', 'Attachments', 'Junctions', 'Extrinsic', 'Interfaces', 'Movement']:
         ids = {k for k in all_ids if k[0] == group}
