@@ -132,6 +132,16 @@ def check_extrinsic(report):
         assert row['minAreaMm2'] > 0 and all(math.isfinite(x) for x in row['start'] + row['end'])
         assert (row['from'] is None) == (row['startMm'] is None)
         assert (row['to'] is None) == (row['joinMm'] is not None)
+        if key.startswith('Common iliopsoas tendon_'):
+            assert not row['interfaces'] and 13 < row['lengthMm'] < 14
+        else:
+            assert len(row['interfaces']) == 2
+            for band in row['interfaces']:
+                assert band['status'] == 'Unconfirmed' and not band['flags'] and not band['crossings']
+                assert band['minAreaMm2'] > 0 and band['contactFaces'] == 352
+                assert 0 <= band['maxGapMm'] <= .05 and 0 <= band['traceGapMm'] <= .05
+                lo, hi = band['rangeMm']
+                assert 0 < lo < hi < row['lengthMm'] and 0 < band['depthMm'] < row['lengthMm']
         for end in ('from', 'to'):
             bone = row[end]
             if bone and bone.endswith(('_L', '_R')):
@@ -142,6 +152,8 @@ def check_extrinsic(report):
         def part(name):
             return rows[f'{name}_{side}']
 
+        assert part('Superficial gluteal')['interfaces'][1]['method'] == 'Greater trochanter level'
+        assert part('Latissimus dorsi')['interfaces'][1]['kind'] == 'Flat tendon'
         for name in ('Psoas major', 'Iliacus'):
             assert part(name)['peer'] == 'Common iliopsoas tendon_' + side
         for name in ('mastoid', 'cervical'):

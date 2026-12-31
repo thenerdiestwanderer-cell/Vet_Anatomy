@@ -68,6 +68,16 @@ with sync_playwright() as pw:
     expect(page.locator('#labChoice')).to_be_hidden()
     for side in 'LR':
         page.select_option('#extraSide', side)
+        page.select_option('#extraRegion', 'fore')
+        for muscle, part, origin in [('latissimus', '', 'Thoracolumbar fascia'),
+                                     ('trapezius', 'Trapezius · thoracic', 'Supraspinous ligament'),
+                                     ('rhomboid', 'Rhomboideus cervicis', 'Neck raphe')]:
+            page.select_option('#extraMuscle', muscle)
+            if part:
+                page.select_option('#extraPart', part)
+            expect(page.locator('#extraRoute')).to_contain_text(origin + ' → ')
+        page.click('#extraDistal')
+        expect(page.locator('#extraDetail')).to_contain_text('Direct attachment')
         for region, muscle, part, count in [('fore', 'serratus', 'Serratus thoracis · rib 8', 14),
                                             ('hind', 'iliopsoas', 'Common iliopsoas tendon', 4)]:
             page.select_option('#extraRegion', region)
@@ -77,8 +87,24 @@ with sync_playwright() as pw:
             expect(page.locator('#labCaption')).to_contain_text(part)
             expect(page.locator('#extraRoute')).to_be_visible()
             page.select_option('#extraBones', 'off')
+            if muscle == 'iliopsoas':
+                expect(page.locator('#extraZoom')).to_be_hidden()
+                expect(page.locator('#extraDetail')).to_contain_text('Free tendon')
+                page.select_option('#extraPart', 'Psoas major')
             page.check('#extraTrace')
-            capture(muscle + '-' + side)
+            page.click('#extraProximal')
+            page.click('#extraDistal')
+            expect(page.locator('#extraDetail')).to_contain_text('mm')
+            page.check('#extraFascia')
+            views = []
+            for layer in ['intact', 'inside', 'tendon', 'belly']:
+                page.select_option('#extraTissue', layer)
+                name = f'{muscle}-{side}-{layer}'
+                capture(name)
+                views.append((out / (name + '.png')).read_bytes())
+            assert len(set(views)) == 4
+            page.select_option('#extraTissue', 'intact')
+            page.uncheck('#extraFascia')
             page.select_option('#extraBones', 'ends')
             page.click('#extraOrigin')
             page.click('#extraInsertion')

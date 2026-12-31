@@ -35,6 +35,11 @@ def inventory(folder):
         raise ValueError('Expected 34 extrinsic and related parts per side.')
     for name, row in parts.items():
         yield ('Extrinsic', name, row['group'], ' | '.join(row['flags']))
+        expected = 0 if name.startswith('Common iliopsoas tendon_') else 2
+        if len(row['interfaces']) != expected:
+            raise ValueError('Missing or unexpected interface for ' + name)
+        for end, band in zip(('start', 'end'), row['interfaces']):
+            yield ('Interfaces', name + ' / ' + end, band['kind'], ' | '.join(band['flags']))
     for name in movement:
         yield ('Movement', name, 'MusculoskeletalDog', '')
 
@@ -71,7 +76,7 @@ if __name__ == '__main__':
     if reviewed - all_ids:
         raise ValueError('Unexpected structure')
     ok = True
-    for group in ['Atlas', 'Attachments', 'Junctions', 'Extrinsic', 'Movement']:
+    for group in ['Atlas', 'Attachments', 'Junctions', 'Extrinsic', 'Interfaces', 'Movement']:
         ids = {k for k in all_ids if k[0] == group}
         count = len(reviewed & ids)
         need = math.ceil(.96 * len(ids))

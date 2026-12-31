@@ -1682,49 +1682,241 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  // Separate rest-pose reconstructions in the Vet Atlas frame. Stations are in mm:
  // lateral, dorsal, caudal, three components of the half-width, half-thickness.
  // A wide ribbon can meet fascia without acquiring a fictional free tendon.
+ // A sweep supplies the outside envelope. Split it along two non-planar
+ // contours and give muscle and connective tissue the same internal faces.
  const girdleSides=32,girdleRings=49;
- function girdleSurface(points,widths,depths,prox,dist,from,to,joint){
+ const endKinds={
+  brachio:['Fibrous plate','Short tendon'],omo:['Short tendon','Short tendon'],
+  trapezius:['Aponeurosis','Aponeurosis'],rhomboid:['Direct attachment','Direct attachment'],
+  latissimus:['Thoracolumbar fascia','Flat tendon'],superficial:['Direct attachment','Aponeurosis'],
+  deep:['Direct attachment','Flat tendon'],serratus:['Direct attachment','Direct attachment'],
+  iliopsoas:['Direct attachment','Common tendon blend'],minor:['Direct attachment','Long tendon'],
+  quadratus:['Direct attachment','Direct attachment'],gluteal:['Direct attachment','Aponeurosis'],
+  piriformis:['Direct attachment','Short tendon']
+ };
+ function girdleSurface(points,widths,depths,from,to,joint,short){
   const curve=vs=>new THREE.CatmullRomCurve3(vs,false,'catmullrom',.4);
   const line=curve(points),breadth=curve(widths),depth=curve(depths);
-  const weight=(x,l)=>l?1-THREE.MathUtils.smoothstep(x,l*.55,l):0;
-  const xyz=[],indices=[],rgb=[],transitions=[],n=girdleSides,last=girdleRings-1;
-  const ivory=new THREE.Color(0xffe8bd),color=new THREE.Color();
-  let previous;
+  const xyz=[],n=girdleSides,last=girdleRings-1;
   for(let i=0;i<=last;i++){
-   const u=i/last,t=line.getUtoTmapping(u);
-   const c=line.getPoint(t),w=breadth.getPoint(t);
+   const fraction=i/last,u=short?.4*fraction+.6*fraction**4:fraction;
+   const t=line.getUtoTmapping(u),c=line.getPoint(t),w=breadth.getPoint(t);
    const shared=joint&&((!i&&!from&&to)||(i===last&&!to));
    const normal=(shared?joint.clone():line.getTangent(t)).cross(w).normalize();
-   const surface=i===0?from:i===last?to:null;
-   const taper=.42+.58*THREE.MathUtils.smoothstep(Math.min(from?u:1,to?1-u:1),0,.1);
-   const tendon=Math.max(weight(u,prox),weight(1-u,dist));
-   if(i&&((tendon>=.5)!==(previous>=.5)))transitions.push(i);
-   previous=tendon;
+   const taper=.42+.58*THREE.MathUtils.smoothstep(Math.min(from?u:1,to?1-u:1),0,short ? .24:.1);
    for(let j=0;j<n;j++){
     const a=2*Math.PI*j/n;
     const v=c.clone().addScaledVector(w,taper*Math.cos(a)).addScaledVector(normal,taper*Math.sin(a)*depth.getPoint(t).x);
-    xyz.push(...(surface?closestSurface(surface,v):v).toArray());
-    color.setHex(0xb43532).lerp(ivory,tendon).multiplyScalar(.94+.06*Math.cos(14*a)).toArray(rgb,rgb.length);
-    const k=i*n+j,h=i*n+(j+1)%n;
-    if(i)indices.push(k-n,h-n,k,h-n,h,k);
+    xyz.push(v);
    }
   }
-  // Bone rim and center samples cover a small part of a broader footprint.
-  for(const i of [0,last]){
-   const center=xyz.length/3;
-   xyz.push(...points[i?points.length-1:0].toArray());
-   rgb.push(...rgb.slice(3*i*n,3*i*n+3));
-   for(let j=0;j<n;j++){
-    const a=i*n+j,b=i*n+(j+1)%n;
-    if(i)indices.push(center,a,b);else indices.push(center,b,a);
+  for(const [surface,i] of [[from,0],[to,last]])if(surface){
+   // Fit along the approach direction. A nearest-point fit alone can
+   // reverse neighboring rim samples on a sharp bone margin.
+   const c=points[i?points.length-1:0],adjacent=(i?i-1:1)*n;
+   const axis=xyz[adjacent].clone().lerp(xyz[adjacent+n/2],.5).sub(c).normalize();
+   const index=surface.mesh.geometry.index,pts=surface.pts,ray=new THREE.Ray(),hit=V3();
+   const count=index?index.count:pts.length;
+   const vertex=k=>pts[index?index.getX(k):k];
+   function project(v){
+    ray.origin.copy(v).addScaledVector(axis,.005);ray.direction.copy(axis).negate();
+    let best=.005,point=null;
+    for(let k=0;k<count;k+=3){
+     if(!ray.intersectTriangle(vertex(k),vertex(k+1),vertex(k+2),false,hit))continue;
+     const distance=hit.distanceTo(v);
+     if(distance<best){best=distance;point=hit.clone();}
+    }
+    return point;
+   }
+   const origin=c.clone();
+   for(const scale of [1,.65,.35,.2]){
+    if(scale<1)c.copy(closestSurface(surface,origin.clone().addScaledVector(axis,.0006/scale)));
+    const targets=[];
+    for(let j=0;j<n;j++){
+     const delta=xyz[adjacent+j].clone().sub(c);
+     const v=xyz[i*n+j].clone().sub(origin).projectOnPlane(axis).multiplyScalar(scale);
+     const point=project(c.clone().add(v));
+     if(!point||point.clone().sub(c).dot(axis)>.85*delta.dot(axis))break;
+     targets.push(point);
+    }
+    if(targets.length===n){
+     for(let j=0;j<n;j++)xyz[i*n+j]=targets[j];
+     break;
+    }
+    if(scale===.2){
+     c.copy(origin);
+     for(let j=0;j<n;j++)xyz[i*n+j]=closestSurface(surface,xyz[i*n+j]);
+    }
    }
   }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
-  g.userData.transitions=transitions;
+  return {xyz,points,length:line.getLength()};
+ }
+ function tissueGeometry(vertices,colors,indices){
+  const g=new THREE.BufferGeometry().setFromPoints(vertices);
+  if(colors){
+   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+   const uv=new Float32Array(vertices.length*2);
+   for(let i=0;i<vertices.length;i++){
+    const j=i<girdleSides*girdleRings?i:(i-girdleSides*girdleRings-2)%(5*girdleSides+1);
+    uv[2*i]=.5+.5*Math.cos(j*2*Math.PI/girdleSides);
+    uv[2*i+1]=Math.floor(j/girdleSides)/(girdleRings-1);
+   }
+   g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+  }
   g.setIndex(indices);g.computeVertexNormals();g.computeBoundingBox();
   return g;
+ }
+ function connectRings(index,a,b){
+  for(let j=0;j<girdleSides;j++){
+   const k=(j+1)%girdleSides;
+   index.push(a+j,a+k,b+j,a+k,b+k,b+j);
+  }
+ }
+ function closeRing(index,ring,center,reverse){
+  for(let j=0;j<girdleSides;j++){
+   const a=ring+j,b=ring+(j+1)%girdleSides;
+   if(reverse)index.push(center,b,a);else index.push(center,a,b);
+  }
+ }
+ function girdleTissues(shell,group,from,to,limits,trochanter,sign){
+  const {xyz,points,length}=shell,n=girdleSides,last=girdleRings-1;
+  const free=group==='iliopsoas'&&!!to,centers=[],areas=[];
+  const ring=(i,j)=>xyz[i*n+(j+n)%n];
+  const sample=(i,j)=>{
+   const k=Math.min(last-1,Math.floor(i));
+   return mix(ring(k,j),ring(k+1,j),i-k);
+  };
+  for(let i=0;i<=last;i++){
+   const center=V3(),area=V3();
+   for(let j=0;j<n;j++){
+    center.add(ring(i,j));area.add(V3().crossVectors(ring(i,j),ring(i,j+1)));
+   }
+   centers.push(center.divideScalar(n));areas.push(area.length()/2);
+  }
+  // Use the local rise in section area within the anatomical search window.
+  // A fascial sheet can stay wide throughout its transition.
+  const bands=free?[]:limits.map((limit,end)=>{
+   let kind=endKinds[group][end],method='Section taper';
+   if(group==='brachio'&&!to)kind=end?'Fibrous plate':from?'Short tendon':'Neck raphe';
+   if(group==='rhomboid'&&!from&&!end)kind='Neck raphe';
+   const span=limit*last,region=(end?areas.slice().reverse():areas).slice(0,Math.ceil(span*1.6)+1);
+   const threshold=region[0]+.52*(Math.max(...region)-region[0]);
+   const hit=region.findIndex(v=>v>=threshold);
+   const flat=/fascia|raphe|Aponeurosis|Flat|plate/.test(kind);
+   let level=THREE.MathUtils.clamp(hit,span*.48,span*.92);
+   if(flat&&region[0]>.65*Math.max(...region)){
+    level=.76*span;method='Sheet extent estimate';
+   }
+   if(kind==='Direct attachment'){level=Math.min(level,2.1);method='Short attachment estimate';}
+   if(group==='latissimus'&&end)level=Math.min(level,8);
+   if(group==='trapezius'&&end)level=Math.min(level,4);
+   if(group==='serratus'&&end){level=1.95;method='Short scapular attachment';}
+   if(kind==='Common tendon blend'){
+    level=.0035*last/length;method='Shared iliopsoas tendon';
+   }
+   if(group==='gluteal'&&end){
+    const height=centers.findIndex(c=>c.y<=trochanter.y);
+    if(height<=0)throw Error('Greater trochanter outside gluteal path');
+    level=last-height;method='Greater trochanter level';
+   }
+   level=THREE.MathUtils.clamp(level,1.95,last*.39);
+   const reach=kind==='Direct attachment' ? .38 : flat ? .71 : .62;
+   const offsets=Array.from({length:n},(_,j)=>{
+    const a=sign*2*Math.PI*j/n;
+    // Sheet edges run obliquely. Smaller undulations stagger fiber endings.
+    const shift=(flat ? .12 : .08)*Math.sin(a)+.12*Math.cos(a)-.16*Math.cos(2*a)+.04*Math.sin(7*a);
+    return Math.max(1.12,level*(1+shift));
+   });
+   return {kind,end,method,offsets,flat,level,depth:Math.min(level*reach,5),trace:[]};
+  });
+  const vertices=[],rgb=[],indices=[],red=new THREE.Color(0x9f2825),ivory=new THREE.Color(0xf5e1bc);
+  const cut=8;
+  for(let i=0;i<=last;i++)for(let j=0;j<n;j++){
+   const a=2*Math.PI*j/n;
+   let t=i,weight=1;
+   if(!free){
+    const left=bands[0].offsets[j],right=last-bands[1].offsets[j];
+    if(i>0&&i<last){
+     // Preserve the first and last shaft samples beside the fitted rims.
+     t=i<cut?THREE.MathUtils.mapLinear(i,1,cut,1,left):
+       i>last-cut?THREE.MathUtils.mapLinear(i,last-cut,last-1,right,last-1):
+       THREE.MathUtils.mapLinear(i,cut,last-cut,left,right);
+    }
+    const blend=(d,w)=>1-THREE.MathUtils.smoothstep(d,-w,w);
+    weight=Math.max(blend(t-left,.9+left*.26),blend(right-t,.9+(last-right)*.26));
+   }
+   const v=sample(t,j);
+   vertices.push(v);
+   // Subtle longitudinal variation across the fascicles, continuous at the seam.
+   const light=.94+.075*Math.cos(12*a)+.04*Math.sin(7*a);
+   red.clone().lerp(ivory,weight).multiplyScalar(light).toArray(rgb,rgb.length);
+  }
+  for(let i=0;i<last;i++)connectRings(indices,i*n,(i+1)*n);
+  for(const i of [0,last]){
+   closeRing(indices,i*n,vertices.length,!i);
+   vertices.push(points[i?points.length-1:0]);rgb.push(...ivory.toArray());
+  }
+  const geometry=tissueGeometry(vertices,rgb,indices);
+  if(free)return {geometry,bands,lengthMm:length*1000};
+  // Build two closed solids at each junction. The internal tendon tapers
+  // along the belly, with a wider extension for a sheet than for a cord.
+  const body=[],ends=[],perRing=6*n;
+  const outer=(index,start,stop)=>{
+   for(let i=start*perRing;i<stop*perRing;i++)index.push(indices[i]);
+  };
+  outer(body,cut,last-cut);
+  for(const band of bands){
+   const {end,offsets,depth,flat,trace}=band,base=(end?last-cut:cut)*n;
+   outer(ends,end?last-cut:0,end?last:cut);
+   closeRing(ends,end?last*n:0,(last+1)*n+end,!end);
+   let prev=base;
+   for(let j=0;j<n;j++)trace.push(vertices[base+j],vertices[base+(j+1)%n]);
+   const contact=[];
+   for(let k=1;k<=5;k++){
+    const start=vertices.length,f=k/5;
+    for(let j=0;j<n;j++){
+     const a=2*Math.PI*j/n;
+     const s=THREE.MathUtils.lerp(offsets[j],band.level+depth,f);
+     const t=end?last-s:s;
+     const c=mix(sample(t,j),sample(t,j+n/2),.5);
+     const w=sample(t,0).sub(sample(t,n/2)).multiplyScalar(.5);
+     const h=sample(t,n/4).sub(sample(t,3*n/4)).multiplyScalar(.5);
+     const point=c.addScaledVector(w,Math.cos(a)*(1-(flat ? .66 : .78)*f))
+      .addScaledVector(h,Math.sin(a)*(.12+.88*(1-f)**2));
+     vertices.push(point);rgb.push(...ivory.toArray());
+    }
+    connectRings(contact,end?start:prev,end?prev:start);
+    prev=start;
+   }
+   const tip=V3();
+   for(let j=0;j<n;j++)tip.add(vertices[prev+j]);
+   closeRing(contact,prev,vertices.length,!!end);
+   vertices.push(tip.divideScalar(n));rgb.push(...ivory.toArray());
+   band.contactStart=ends.length;band.bodyStart=body.length;band.contactCount=contact.length;
+   for(let k=0;k<contact.length;k+=3){
+    const a=contact[k],b=contact[k+1],c=contact[k+2];
+    ends.push(a,b,c);body.push(c,b,a);
+   }
+   band.bounds=new THREE.Box3().setFromPoints(trace);
+   band.rangeMm=[Math.min(...offsets),Math.max(...offsets)].map(d=>d*length*1000/last);
+   band.depthMm=depth*length*1000/last;
+   band.normal=V3().crossVectors(centers[(end?last-cut:cut)+1].clone().sub(centers[end?last-cut:cut]),
+    vertices[base].clone().sub(vertices[base+n/2])).normalize();
+  }
+  const layer=idx=>tissueGeometry(vertices,rgb,idx);
+  const covering=[];
+  for(let i=2;i<=last-2;i++){
+   const c=V3();for(let j=0;j<n;j++)c.add(vertices[i*n+j]);
+   c.divideScalar(n);
+   for(let j=0;j<n;j++){
+    const v=vertices[i*n+j];
+    covering.push(v.clone().addScaledVector(v.clone().sub(c).normalize(),.00016));
+   }
+  }
+  const coverIndex=[];
+  for(let i=0;i<last-4;i++)connectRings(coverIndex,i*n,(i+1)*n);
+  return {geometry,bands,belly:layer(body),connective:layer(ends),
+   cover:tissueGeometry(covering,null,coverIndex),lengthMm:length*1000};
  }
  function girdleModel(meshes){
   const bones=new Map(),parts=[];
@@ -1747,8 +1939,10 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
     points[0]=pin(a,points[0]);points[points.length-1]=pin(b,points.at(-1));
     // Use one cross-section on both sides of each soft-tissue join.
     const joint=group==='brachio'?v(0,-1,0):group==='iliopsoas'?v(3,-1,10):null;
-    const geometry=girdleSurface(points,widths,depths,prox,dist,bones.get(a),bones.get(b),joint);
-    parts.push({group,side,name,key:name+suffix,from:a,to:b,geometry});
+    const shell=girdleSurface(points,widths,depths,bones.get(a),bones.get(b),joint,group==='iliopsoas'&&!!b);
+    const greater=group==='gluteal'?pin(b,v(63,423,221)):null;
+    const tissues=girdleTissues(shell,group,a,b,[prox,dist],greater,sign);
+    parts.push({group,side,name,key:name+suffix,from:a,to:b,...tissues});
    }
    const scap='scapula',hum='humerus',hip='os-coxae',fem='femur';
    // Thoracic limb. The clavicular intersection is a fibrous plate in the dog.
@@ -1763,16 +1957,16 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
     [41,572,-231,1,0,1,.6],[48,547,-223,2,0,8,4],[62,465,-211,2,0,10,5],[76,395,-211,1,0,7,3],[71,375,-205,0,3,1,1]]);
    add('trapezius','Trapezius · cervical',null,scap,.17,.16,[
     [5,529,-190,0,46,-28,1],[36,497,-189,1,31,-10,3],[66,462,-186,1,16,-3,3],
-    [78,423,-189,1,18,9,2],[68,397,-194,0,3,2,1]]);
+    [78,423,-189,1,15,7,2],[68,397,-194,0,3,2,1]]);
    add('trapezius','Trapezius · thoracic',null,scap,.21,.2,[
     [4,486,-124,0,0,56,1],[36,476,-137,0,0,45,3],[63,452,-150,0,3,33,4],
-    [72,430,-164,0,10,19,2],[62,418,-175,0,4,3,1]]);
+    [72,430,-164,0,10,19,2],[63,418,-175,0,2,1,.6]]);
    add('rhomboid','Rhomboideus capitis','skull',scap,.12,.08,[
     [12,623,-259,3,0,0,1],[20,591,-210,5,3,4,3],[31,514,-201,6,3,5,4],[36,447,-182,2,1,2,1]]);
    add('rhomboid','Rhomboideus cervicis',null,scap,.12,.05,[
     [4,525,-204,0,36,-17,1],[20,503,-187,1,24,-24,5],[31,481,-170,3,10,-15,5],[36,455,-169,1,0,-1,1]]);
    add('rhomboid','Rhomboideus thoracis','vertebrae-thoracic_t4',scap,.08,.04,[
-    [4,474,-139,0,0,.6,.2],[15,487,-139,0,0,42,3],[27,471,-145,0,0,27,6],[31,462,-151,0,0,5,1]]);
+    [4,474,-139,0,0,.6,.2],[15,487,-139,0,0,42,3],[27,471,-145,0,0,18,4],[31,462,-151,0,0,5,1]]);
    add('latissimus','Latissimus dorsi',null,hum,.33,.28,[
     [8,488,-1,0,-3,99,1],[53,465,-49,0,-10,90,3],[76,417,-92,0,-7,67,7],
     [78,368,-134,0,9,39,7],[52,342,-174,-6,10,6,4],[45,323,-196,0,8,-3,2],[54,312,-204,0,6,-3,1.2]]);
@@ -1781,7 +1975,7 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
    add('superficial','Transverse pectoral','sternum_s2',hum,.06,.15,[
     [5,346,-159,0,-2,4,1],[14,328,-176,0,-10,14,5],[33,308,-199,0,-15,9,6],[50,302,-221,0,-8,4,4],[63,302,-217,0,-4,1.5,.8]]);
    add('deep','Deep pectoral · lesser tubercle','sternum_s5',hum,.08,.14,[
-    [5,304,-99,0,-2,4,1],[17,291,-126,0,12,39,6],[29,307,-166,0,18,30,9],
+    [5,304,-99,0,-2,4,1],[17,291,-126,0,10,24,5],[29,307,-166,0,18,30,9],
     [30,330,-203,0,11,15,6],[37,350,-218,0,3,2,1]]);
    add('deep','Deep pectoral · greater tubercle','sternum_s4',hum,.07,.26,[
     [5,318,-119,0,-2,3,1],[15,306,-148,0,8,23,4],[25,323,-196,0,10,15,6],
@@ -1790,23 +1984,27 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
    neck.forEach(([x,y,z],i)=>{
     const key=i===4?'vertebra-c7':'vertebrae-cervical_c'+(3+i);
     add('serratus','Serratus cervicis · C'+(i+3),key,scap,.06,.07,[
-     [x,y,z,0,1,.5,.4],[32,y+(i<2?0:8),z+4,0,7,i===4?-3:5,2],[25,458-i*2,-205+i*3,0,7,i===4?-4:5,2],[33,445-i,-183+i*5,0,.65,.6,.2]]);
+     [x,y,z,0,1,.5,.4],[32,y+(i<2?0:8),z+(i===0?10:4),0,i===3?2:i===0?4:5,i>=3?-3:4,1.5],[25,458-i*2,-205+i*3,0,7,i===4?-4:5,2],[33,445-i,-183+i*5,0,.65,.6,.2]]);
    });
-   const ribs=[[29,436,-198],[30,435,-179],[31,436,-159],[33,435,-142],[34,436,-127],[53,389,-95],[55,394,-79],[58,395,-60]];
+   const ribs=[[30,437,-198],[31,435,-179],[31,436,-159],[33,435,-142],[34,436,-127],[53,389,-95],[55,394,-79],[58,395,-60]];
    ribs.forEach(([x,y,z],i)=>{
-    const middle=i<5?[[27,450,z,0,1,3,1]]:[[x+7,417,z-5,0,6,9,3],[46,451,z-10,0,4,7,3],[28,453,-118,0,5,3,2]];
+    const middle=i<5?[[i?27:28,448,z+(i===0?10:i===1?8:i===2?5:0),0,i<3?1.2:2,i<3?-.8:1,.8]]:[[x+7,417,z-5,0,6,9,3],[46,451,z-10,0,4,7,3],[28,453,i===7?-110:-118,0,4,2,1.5]];
     add('serratus','Serratus thoracis · rib '+(1+i),'ribs_'+(1+i),scap,.05,.04,[
-     [x,y,z,0,1,1,.2],...middle,[30,450,-160+i*5,0,1,1,.3]]);
+     [x,y,z,0,1,i===0 ? .5:1,.2],...middle,[30,450,-160+i*5,0,1,1,.3]]);
    });
    // Pelvic limb. Keep the sublumbar stabilizers separate from the hip flexor.
-   const join=[34,390,193,4,1,0,2.6];
+   // Ultrasound reference for the free segment, PMC12983956. Fit the
+   // start independently on each side along the curved insertion path.
+   const tip=pin(bone(fem),v(45,392,221)),bend=v(38,388,214);
+   const start=bend.clone().addScaledVector(v(34,390,193).sub(bend).normalize(),.0135-bend.distanceTo(tip));
+   const join=[sign*start.x*1000,start.y*1000,start.z*1000,3.25,1,0,2.2];
    add('iliopsoas','Psoas major','vertebrae-lumbar_l2',null,.09,.17,[
     [12,435,52,3,0,0,1],[16,419,83,8,1,0,6],[20,407,121,10,1,0,8],
-    [27,397,162,10,2,0,8],join]);
+    [27,397,162,10,2,0,8],[32,390,193,5,1,0,4],[35,388,204,4,1,0,3.3],join]);
    add('iliopsoas','Iliacus',hip,null,.04,.23,[
-    [28,424,161,1,0,.2,.3],[31,414,160,9,2,3,5],[35,399,174,9,3,4,6],join]);
+    [28,424,161,1,0,.2,.3],[31,414,160,9,2,3,5],[35,399,174,9,3,4,6],[39,392,193,5,1,0,4],[40,390,204,4,1,0,3],join]);
    add('iliopsoas','Common iliopsoas tendon',null,fem,1,1,[
-    join,[37,388,203,3,1,0,2],[38,388,214,2,1,0,1.6],[45,392,221,0,2,0,.8]]);
+    join,[38,388,214,2,1,0,1.6],[45,392,221,0,2,0,.8]]);
    add('minor','Psoas minor','vertebrae-thoracic_t13',hip,.08,.43,[
     [6,442,5,2,0,0,1],[7,432,42,5,0,0,4],[8,411,113,5,0,0,5],[13,401,168,3,1,0,1.5],[23,402,205,2,0,0,.8]]);
    add('quadratus','Quadratus lumborum','ribs_13',hip,.12,.12,[
@@ -2031,6 +2229,38 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
   const rim=Array.from({length:girdleSides},(_,j)=>V3().fromBufferAttribute(p,offset+j));
   return [...rim,girdleEnd(part,end)].map(v=>v.multiplyScalar(1000));
  }
+ function disposeGirdle(r){
+  for(const g of [r.geometry,r.belly,r.connective,r.cover,r.trace?.geometry])g?.dispose();
+ }
+ function auditInterface(part,band,bones,BVH){
+  const {belly,connective}=part;
+  const tri=new THREE.Triangle(),contacts=[],v=V3(),w=V3(),crossings=[],flags=[];
+  let maxGapMm=0,minAreaMm2=Infinity,traceGapMm=0;
+  for(let i=0;i<band.contactCount;i++){
+   const a=connective.index.getX(band.contactStart+i);
+   const b=belly.index.getX(band.bodyStart+i+2-2*(i%3));
+   v.fromBufferAttribute(connective.attributes.position,a);w.fromBufferAttribute(belly.attributes.position,b);
+   maxGapMm=Math.max(maxGapMm,1000*v.distanceTo(w));contacts.push(a);
+   if(i%3===2){
+    tri.setFromAttributeAndIndices(connective.attributes.position,contacts[i-2],contacts[i-1],a);
+    minAreaMm2=Math.min(minAreaMm2,tri.getArea()*1e6);
+   }
+  }
+  const surface=new THREE.BufferGeometry();
+  surface.setAttribute('position',connective.attributes.position);surface.setIndex(contacts);
+  const sheet=auditGeometry({geometry:surface,matrixWorld:identity},BVH);
+  for(const [k,g] of bones)if(k.startsWith('dog_skeletal_')&&contact(sheet,g))crossings.push(k);
+  for(const p of band.trace){
+   const mm=sheet.boundsTree.closestPointToPoint(p.clone().multiplyScalar(1000)).distance;
+   traceGapMm=Math.max(traceGapMm,mm);
+  }
+  surface.dispose();sheet.dispose();
+  if(!(minAreaMm2>0))flags.push('Collapsed interface');
+  if(!(maxGapMm<=.05&&traceGapMm<=.05))flags.push('Detached interface');
+  if(crossings.length)flags.push('Internal bone crossing');
+  return {status:'Unconfirmed',kind:band.kind,method:band.method,rangeMm:band.rangeMm,depthMm:band.depthMm,
+   contactFaces:contacts.length/3,minAreaMm2,maxGapMm,traceGapMm,crossings,flags};
+ }
  function auditGirdles(parts,bones,BVH){
   const rows={};
   for(const part of parts){
@@ -2062,9 +2292,11 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
    if(crossings.length)flags.push('Bone crossing');
    if(!to&&!peer)flags.push('Missing connective junction');
    if([startMm,endMm,joinMm].some(d=>d!==null&&!(d<=.05)))flags.push('Gap over 0.05 mm');
-   rows[key]={group,side,status:'Unconfirmed',from,to,peer:peer?.key,startMm,endMm,joinMm,
+   const interfaces=part.bands.map(b=>auditInterface(part,b,bones,BVH));
+   if(interfaces.some(b=>b.flags.length))flags.push('Review muscle–tendon interface');
+   rows[key]={group,side,status:'Unconfirmed',from,to,peer:peer?.key,startMm,endMm,joinMm,interfaces,lengthMm:part.lengthMm,
     samplesPerEnd:start.length,start:start.at(-1).toArray(),end:end.at(-1).toArray(),minAreaMm2,crossings,flags};
-   shaft.dispose();g.dispose();geometry.dispose();
+   shaft.dispose();g.dispose();disposeGirdle(part);
   }
   return rows;
  }
@@ -2383,7 +2615,22 @@ function prepareSurface(mesh,bone,tendon){
   // Isolate the reconstructions from the original atlas, clipping and movement rig.
   const girdle=new THREE.Group(),flesh=materialFor(0xffffff),context=materialFor(0xcbbfa7);
   flesh.vertexColors=true;context.transparent=true;context.opacity=.28;context.depthWrite=false;
-  const boundary=new THREE.LineBasicMaterial({color:0x005e58,depthTest:false,transparent:true,opacity:.9});
+  const boundary=new THREE.LineBasicMaterial({color:0x005e58,depthTest:false,transparent:true,opacity:.85});
+  // Follow the longitudinal mesh columns across the junction. The fine
+  // surface grain suggests bundles and does not represent counted fibers.
+  const grain=new Uint8Array(256*64*4);
+  for(let y=0;y<64;y++)for(let x=0;x<256;x++){
+   const phase=x+.85*Math.sin(y*.08+x*.09);
+   const level=230+12*Math.sin(phase*.74)+7*Math.sin(phase*1.51)+6*Math.cos(phase*3.1);
+   grain.set([level,level,level,255],4*(y*256+x));
+  }
+  flesh.map=new THREE.DataTexture(grain,256,64);
+  flesh.map.generateMipmaps=true;flesh.map.minFilter=THREE.LinearMipmapLinearFilter;
+  flesh.map.magFilter=THREE.LinearFilter;flesh.map.needsUpdate=true;
+  const translucent=flesh.clone();
+  translucent.transparent=true;translucent.opacity=.18;translucent.depthWrite=false;
+  const wrap=new THREE.MeshStandardMaterial({color:0xe0ebdc,roughness:.65,transparent:true,opacity:.26,depthWrite:false});
+  const tissue=$('extraTissue'),fascia=$('extraFascia');
   world.add(girdle);
   const region=$('extraRegion'),laterality=$('extraSide'),muscle=$('extraMuscle'),component=$('extraPart');
   const fore={
@@ -2406,8 +2653,13 @@ function prepareSurface(mesh,bone,tendon){
   const catalogue=()=>region.value==='fore'?fore:hind;
   let extraParts=[];
   function visibleParts(){
-   return extraParts.filter(r=>r.side===laterality.value&&Object.hasOwn(catalogue(),r.group)&&
+   const selection=extraParts.filter(r=>r.side===laterality.value&&Object.hasOwn(catalogue(),r.group)&&
     (!muscle.value||muscle.value===r.group)&&(!component.value||component.value===r.name));
+   // Keep the free tendon in view downstream of either contributing belly.
+   if(selection.length===1&&selection[0].group==='iliopsoas'&&selection[0].belly&&tissue.value!=='belly'){
+    selection.push(extraParts.find(r=>r.group==='iliopsoas'&&r.side===laterality.value&&!r.belly));
+   }
+   return selection;
   }
   function frameGirdle(end){
    const box=new THREE.Box3(),side=laterality.value;
@@ -2436,13 +2688,47 @@ function prepareSurface(mesh,bone,tendon){
    orbit.target.copy(center);
    camera.position.copy(center).addScaledVector(direction,distance);orbit.update();mark();
   }
+  function showInterface(end){
+   const parts=visibleParts().filter(r=>r.bands.length);
+   if(!parts.length)return;
+   const box=new THREE.Box3(),band=parts[0].bands[end];
+   for(const r of parts)box.union(r.bands[end].bounds);
+   const center=box.getCenter(V3()),span=box.getSize(V3()).length();
+   const direction=band.normal.clone();
+   if(direction.dot(camera.position.clone().sub(orbit.target))<0)direction.negate();
+   const size=Math.max(muscle.value==='iliopsoas'&&end ? .047:.024,1.26*span,band.depthMm*.003);
+   orbit.target.copy(center);
+   camera.position.copy(center).addScaledVector(direction,1.95*size/Math.min(1,camera.aspect));
+   orbit.update();mark();
+   const [a,b]=band.rangeMm.map(x=>x.toFixed(1));
+   $('extraDetail').textContent=parts.length===1?
+    band.kind+' · The visible junction spans '+a+'–'+b+' mm from this end along the model. '+band.method+'.':
+    'Showing '+parts.length+' attachment zones together. Select one part for its estimated span.';
+  }
   function drawGirdle(refit=true){
    const side=laterality.value,front=region.value==='fore',key=muscle.value,card=catalogue()[key];
    const visible=visibleParts();
+   const show=tissue.value;
    for(const r of extraParts){
-    r.mesh.visible=visible.includes(r);
-    r.trace.visible=r.mesh.visible&&$('extraTrace').checked;
+    const on=visible.includes(r);
+    r.mesh.visible=on;
+    const divided=on&&r.bands.length>0;
+    r.trace.visible=divided&&$('extraTrace').checked;
+    r.outer.visible=on&&(show==='intact'||(!r.belly&&(show!=='belly'||visible.length===1)));
+    if(r.belly){
+     r.body.material=show==='inside'?translucent:flesh;
+     r.body.visible=divided&&(show==='inside'||show==='belly');
+     r.tip.visible=divided&&(show==='inside'||show==='tendon');
+     r.fascia.visible=divided&&fascia.checked&&show==='intact';
+    }
    }
+   const onlyTendon=visible.length===1&&!visible[0].bands.length;
+   tissue.disabled=onlyTendon;fascia.disabled=onlyTendon||show!=='intact';
+   $('extraTrace').disabled=onlyTendon;
+   $('extraZoom').hidden=onlyTendon;
+   if(refit)$('extraDetail').textContent=onlyTendon?
+    'Free tendon · '+visible[0].lengthMm.toFixed(1)+' mm along the model. Ultrasound reference median 13.5 mm. Select Iliacus or Psoas major to inspect the junction.':
+    'Select a junction. Distances follow the estimated centerline.';
    const required=new Set(visible.flatMap(r=>[r.from,r.to]));
    const keep=front?/^(scapula|humerus|ribs_|vertebrae-thoracic|vertebrae-cervical|vertebra-c7|atlas|axis|skull|mandible|manubrium|sternum)/:
     /^(os-coxae|femur|sacrum|vertebra-l1|vertebrae-lumbar|vertebrae-thoracic_t1[123]|ribs_1[23]_)/;
@@ -2454,11 +2740,17 @@ function prepareSurface(mesh,bone,tendon){
    $('extraNote').textContent=card?card[3]:front?'Select a muscle to see what connects the trunk and neck to the thoracic limb.':
     'Iliopsoas crosses the hip. Psoas minor and quadratus lumborum end on the pelvis. The two gluteal views show related sacral attachments.';
    $('extraInfo').hidden=!card;
-   const part=component.value&&visible[0];
+   const part=(component.value||visible.length===1)&&visible[0];
    $('extraRoute').hidden=!part;
    if(part){
-    const joint=key==='iliopsoas'?'Iliopsoas junction':'Clavicular intersection';
-    const start=part.from?readable(part.from):part.to?joint:key==='trapezius'?'Dorsal midline':'Neck midline';
+    let start=part.from&&readable(part.from);
+    if(!start){
+     if(key==='brachio')start=part.to?'Clavicular intersection':'Neck midline';
+     if(key==='trapezius')start=part.name.endsWith('cervical')?'Neck midline':'Supraspinous ligament';
+     if(key==='iliopsoas')start='Iliopsoas junction';
+     if(!start)start=part.bands[0].kind;
+    }
+    const joint=key==='iliopsoas'?'Common iliopsoas tendon':'Clavicular intersection';
     $('extraRoute').textContent=start+' → '+(part.to?readable(part.to):joint);
    }
    if(card){
@@ -2482,13 +2774,15 @@ function prepareSurface(mesh,bone,tendon){
    if(!extraParts.length){
     extraParts=girdleModel(meshes);
     for(const r of extraParts){
-     const vertices=[],p=r.geometry.attributes.position;
-     for(const i of r.geometry.userData.transitions)for(let j=0;j<girdleSides;j++){
-      const v=k=>V3().fromBufferAttribute(p,i*girdleSides+k%girdleSides);
-      vertices.push(v(j),v(j+1));
-     }
+     r.mesh=new THREE.Group();r.mesh.name=r.key;girdle.add(r.mesh);
+     r.outer=new THREE.Mesh(r.geometry,flesh);
+     const vertices=r.bands.flatMap(b=>b.trace);
      r.trace=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(vertices),boundary);
-     r.mesh=new THREE.Mesh(r.geometry,flesh);r.mesh.name=r.key;girdle.add(r.mesh,r.trace);
+     r.trace.renderOrder=3;r.mesh.add(r.outer,r.trace);
+     if(r.belly){
+      r.body=new THREE.Mesh(r.belly,flesh);r.tip=new THREE.Mesh(r.connective,flesh);
+      r.fascia=new THREE.Mesh(r.cover,wrap);r.mesh.add(r.body,r.tip,r.fascia);
+     }
     }
     for(const [key,m] of meshes)if(key.startsWith('dog_skeletal_')){
      const copy=new THREE.Mesh(m.geometry,context);
@@ -2499,7 +2793,8 @@ function prepareSurface(mesh,bone,tendon){
   }
   region.onchange=chooseRegion;muscle.onchange=chooseGroup;
   component.onchange=laterality.onchange=drawGirdle;
-  $('extraBones').onchange=$('extraTrace').onchange=()=>drawGirdle(false);
+  $('extraBones').onchange=$('extraTrace').onchange=tissue.onchange=fascia.onchange=()=>drawGirdle(false);
+  $('extraProximal').onclick=()=>showInterface(0);$('extraDistal').onclick=()=>showInterface(1);
   $('extraOrigin').onclick=()=>frameGirdle(0);$('extraInsertion').onclick=()=>frameGirdle(1);
   function fit(){
    if(mode==='Extrinsic')return frameGirdle();
@@ -2938,7 +3233,7 @@ function prepareSurface(mesh,bone,tendon){
   modal.onclose=()=>{clearAttachments();clearPhotos();pause();canvas.setAnimationLoop(null);scanId++;};
   function open(){
    for(const m of meshes.values()){(m.userData.source||m.geometry).dispose();m.material.dispose();}
-   for(const r of extraParts){r.geometry.dispose();r.trace.geometry.dispose();}
+   for(const r of extraParts)disposeGirdle(r);
    extraParts=[];girdle.clear();
    meshes.clear();atlas.clear();bounds.makeEmpty();hidden.clear();report=null;
    $('saveScan').disabled=true;$('scan').disabled=false;$('scanState').textContent='Check contacts, continuity and symmetry.';
@@ -3071,16 +3366,22 @@ function prepareSurface(mesh,bone,tendon){
 <div id="extraPicker"><label for="extraPart">Trace a part</label><select id="extraPart"></select></div>
 <label for="extraBones">Skeleton</label>
 <select id="extraBones"><option value="all">Regional bones</option><option value="ends">Attachment bones only</option><option value="off">Hide bones</option></select>
-<p><span class="key" style="background:#b43532"></span>Belly &nbsp; <span class="key" style="background:#ffdfae"></span>Tendon or fascia</p>
-<label><input type="checkbox" id="extraTrace"> Trace estimated transitions</label>
+<p><span class="key" style="background:#9f2825"></span>Muscle &nbsp; <span class="key" style="background:#f5e1bc"></span>Connective tissue</p>
+<label for="extraTissue">Muscle–tendon interface</label>
+<select id="extraTissue"><option value="intact">Intact muscle</option><option value="inside">See through the belly</option><option value="tendon">Reveal tendon and attachment sheets</option><option value="belly">Muscle belly alone</option></select>
+<label><input type="checkbox" id="extraFascia"> Show illustrative fascial covering</label>
+<label><input type="checkbox" id="extraTrace"> Trace estimated junctions</label>
 <div id="extraInfo">
 <p id="extraRoute"></p>
+<div id="extraZoom"><label>Zoom to junction</label>
+<div class="rowLab"><button id="extraProximal">Start junction</button><button id="extraDistal">End junction</button></div></div>
+<p id="extraDetail" role="status"></p>
 <div class="rowLab"><button id="extraOrigin">Zoom to start</button><button id="extraInsertion">Zoom to end</button></div>
 <dl><dt>Group origins</dt><dd id="extraStart"></dd><dt>Group insertion</dt><dd id="extraEnd"></dd></dl>
 <a id="extraRef" target="_blank" rel="noopener">Anatomy reference</a>
 </div>
 <p id="extraNote"></p>
-<small>Estimated rest pose. Bone contacts sample the larger attachment areas. Shape, depth and tendon transitions await independent review.</small>
+<small>Estimated rest pose. Bone contacts sample the larger attachment areas. The covering is illustrative. Interface depths and fiber endings await independent review.</small>
 </section>
 <section id="labFibers">
 <p><span class="key" style="background:#b53532"></span>Muscle belly &nbsp; <span class="key" style="background:#dfcca2"></span>Tendon</p>
