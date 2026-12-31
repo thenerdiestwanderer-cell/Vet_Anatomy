@@ -86,7 +86,7 @@ with sync_playwright() as pw:
             page.select_option('#extraPart', part)
             expect(page.locator('#labCaption')).to_contain_text(part)
             expect(page.locator('#extraRoute')).to_be_visible()
-            page.select_option('#extraBones', 'off')
+            page.select_option('#extraBones', 'auto' if muscle == 'serratus' else 'off')
             if muscle == 'iliopsoas':
                 expect(page.locator('#extraZoom')).to_be_hidden()
                 expect(page.locator('#extraDetail')).to_contain_text('Free tendon')

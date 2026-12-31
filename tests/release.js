@@ -262,6 +262,33 @@ window.testLab = async ({seed, names, cases}) => {
   check(fault['Psoas major_R'].joinMm>100&&fault['Psoas major_R'].flags.length,'missed broken join');
   check(fault['Common iliopsoas tendon_R'].endMm>100&&fault['Common iliopsoas tendon_R'].flags.length,'missed rim');
   check(fault.Iliacus_R.interfaces[1].maxGapMm>100&&fault.Iliacus_R.flags.length,'missed detached sheet');
+  // Compare both ends with the close-ups selected for the review viewer.
+  const skeletonVisible=()=>girdle.children.some(m=>m.material===context&&m.visible);
+  const bonePicker=$('extraBones');
+  check(bonePicker.value==='auto','default skeleton');
+  for(const r of extraParts.filter(r=>r.belly)){
+    region.value=Object.hasOwn(foreCounts,r.group)?'fore':'hind';
+    laterality.value=r.side;chooseRegion();muscle.value=r.group;chooseGroup();
+    component.value=r.name;drawGirdle();
+    for(const end of [0,1]){
+      const tight=r.group==='serratus'||r.group==='quadratus'||
+        (r.group==='rhomboid'&&(end===1||r.name!=='Rhomboideus cervicis'));
+      showInterface(end);camera.updateMatrixWorld();
+      check(skeletonVisible()!==tight,'automatic bones '+r.key);
+      const projected=r.bands[end].trace.map(p=>p.clone().project(camera));
+      check(projected.every(p=>Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<1),'trace clipped '+r.key);
+      if(tight){
+        const size=new THREE.Box3().setFromPoints(projected).getSize(V3());
+        check(Math.max(size.x,size.y)>.15,'small junction too far away '+r.key);
+        bonePicker.value='ends';drawGirdle(false);
+        check(skeletonVisible(),'manual bones '+r.key);
+        bonePicker.value='auto';drawGirdle(false);
+        check(!skeletonVisible(),'return to automatic bones '+r.key);
+      }
+      frameGirdle();
+      check(skeletonVisible(),'restore bones '+r.key);
+    }
+  }
   trials('Extrinsic',()=>{
     const front=random()<.5,counts=front?foreCounts:hindCounts;
     const id=sample(Object.keys(counts)),side=sample(['L','R']),aspect=.45+random()*1.95;

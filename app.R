@@ -2661,7 +2661,22 @@ function prepareSurface(mesh,bone,tendon){
    }
    return selection;
   }
+  let smallJunction=false;
+  function drawGirdleBones(close=smallJunction){
+   smallJunction=close;
+   const selected=$('extraBones').value,side=laterality.value,front=region.value==='fore';
+   const mode=selected==='auto'?(close?'off':'all'):selected;
+   const required=new Set(visibleParts().flatMap(r=>[r.from,r.to]));
+   const keep=front?/^(scapula|humerus|ribs_|vertebrae-thoracic|vertebrae-cervical|vertebra-c7|atlas|axis|skull|mandible|manubrium|sternum)/:
+    /^(os-coxae|femur|sacrum|vertebra-l1|vertebrae-lumbar|vertebrae-thoracic_t1[123]|ribs_1[23]_)/;
+   for(const m of girdle.children){
+    if(m.material!==context)continue;
+    m.visible=mode==='all'?keep.test(m.name.slice(13))&&(!/_[LR]$/.test(m.name)||m.name.endsWith(side)):
+     mode==='ends'&&required.has(m.name);
+   }
+  }
   function frameGirdle(end){
+   drawGirdleBones(false);
    const box=new THREE.Box3(),side=laterality.value;
    for(const r of visibleParts()){
     if(end===undefined)box.union(r.geometry.boundingBox);
@@ -2696,7 +2711,13 @@ function prepareSurface(mesh,bone,tendon){
    const center=box.getCenter(V3()),span=box.getSize(V3()).length();
    const direction=band.normal.clone();
    if(direction.dot(camera.position.clone().sub(orbit.target))<0)direction.negate();
-   const size=Math.max(muscle.value==='iliopsoas'&&end ? .047:.024,1.26*span,band.depthMm*.003);
+   // The scapula and ribs can obscure small slips in the regional view.
+   const key=muscle.value;
+   const close=parts.length===1&&(key==='serratus'||
+    (span<=.013&&['rhomboid','quadratus','omo','trapezius'].includes(key)));
+   drawGirdleBones(close);
+   const scale=close?THREE.MathUtils.clamp(span/.014,.21,1):1;
+   const size=scale*Math.max(key==='iliopsoas'&&end ? .047:.024,1.26*span,band.depthMm*.003);
    orbit.target.copy(center);
    camera.position.copy(center).addScaledVector(direction,1.95*size/Math.min(1,camera.aspect));
    orbit.update();mark();
@@ -2729,14 +2750,6 @@ function prepareSurface(mesh,bone,tendon){
    if(refit)$('extraDetail').textContent=onlyTendon?
     'Free tendon · '+visible[0].lengthMm.toFixed(1)+' mm along the model. Ultrasound reference median 13.5 mm. Select Iliacus or Psoas major to inspect the junction.':
     'Select a junction. Distances follow the estimated centerline.';
-   const required=new Set(visible.flatMap(r=>[r.from,r.to]));
-   const keep=front?/^(scapula|humerus|ribs_|vertebrae-thoracic|vertebrae-cervical|vertebra-c7|atlas|axis|skull|mandible|manubrium|sternum)/:
-    /^(os-coxae|femur|sacrum|vertebra-l1|vertebrae-lumbar|vertebrae-thoracic_t1[123]|ribs_1[23]_)/;
-   for(const m of girdle.children){
-    if(m.material!==context)continue;
-    m.visible=$('extraBones').value==='all'?keep.test(m.name.slice(13))&&(!/_[LR]$/.test(m.name)||m.name.endsWith(side)):
-     $('extraBones').value==='ends'&&required.has(m.name);
-   }
    $('extraNote').textContent=card?card[3]:front?'Select a muscle to see what connects the trunk and neck to the thoracic limb.':
     'Iliopsoas crosses the hip. Psoas minor and quadratus lumborum end on the pelvis. The two gluteal views show related sacral attachments.';
    $('extraInfo').hidden=!card;
@@ -2757,7 +2770,7 @@ function prepareSurface(mesh,bone,tendon){
     $('extraStart').textContent=card[1];$('extraEnd').textContent=card[2];$('extraRef').href=card[4]||chapters[9];
    }
    $('labCaption').textContent=(side==='L'?'Left':'Right')+' · '+(component.value||card?.[0]||region.selectedOptions[0].text)+' · Estimate';
-   if(refit)frameGirdle();else mark();
+   if(refit)frameGirdle();else{drawGirdleBones();mark();}
   }
   function chooseGroup(){
    component.replaceChildren(new Option('All parts',''));
@@ -3365,7 +3378,7 @@ function prepareSurface(mesh,bone,tendon){
 <label for="extraMuscle">Muscle group</label><select id="extraMuscle"></select>
 <div id="extraPicker"><label for="extraPart">Trace a part</label><select id="extraPart"></select></div>
 <label for="extraBones">Skeleton</label>
-<select id="extraBones"><option value="all">Regional bones</option><option value="ends">Attachment bones only</option><option value="off">Hide bones</option></select>
+<select id="extraBones"><option value="auto">Auto · hide bones at small junctions</option><option value="all">Regional bones</option><option value="ends">Attachment bones only</option><option value="off">Hide bones</option></select>
 <p><span class="key" style="background:#9f2825"></span>Muscle &nbsp; <span class="key" style="background:#f5e1bc"></span>Connective tissue</p>
 <label for="extraTissue">Muscle–tendon interface</label>
 <select id="extraTissue"><option value="intact">Intact muscle</option><option value="inside">See through the belly</option><option value="tendon">Reveal tendon and attachment sheets</option><option value="belly">Muscle belly alone</option></select>

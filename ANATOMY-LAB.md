@@ -17,7 +17,7 @@ The study cards are provisional. Compare the dog-specific sections in the [NC St
 
 ## Extrinsic muscles and related pelvic attachments
 
-Open **Anatomy lab → Extrinsic** and choose a region, side and muscle. **Trace a part** isolates an individual head, slip or the common iliopsoas tendon. **Zoom to start** and **Zoom to end** follow the course in model order. **Fit view** returns to the full course. Choose regional bones, attachment bones or soft tissue alone.
+Open **Anatomy lab → Extrinsic** and choose a region, side and muscle. **Trace a part** isolates an individual head, slip or the common iliopsoas tendon. **Zoom to start** and **Zoom to end** follow the course in model order. **Fit view** returns to the full course. With **Skeleton** set to **Auto**, the app hides bone in tight close-ups of serratus, rhomboideus and quadratus lumborum. **Fit view** and the start and end course views restore the regional skeleton. Choose a manual skeleton option to keep regional bones, attachment bones or soft tissue alone throughout.
 
 ### Inspect the interface
 
@@ -140,7 +140,7 @@ Use the existing [regression instructions](COMPARISON.md) for the 11 interaction
 
 ```sh
 python tests/integration.py
-python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 3171258569
+python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 2385773314
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result
 ```
@@ -149,7 +149,7 @@ The integration test drives the visible controls without injecting code. It chec
 
 Choose one fresh random 32-bit seed before a future release run, save it and use it to reproduce failures. The example seed reproduces this preview. Use a new output directory. The browser suite injects assertions into a local response. The app itself exposes no test interface.
 
-Each family has 300 fixed, independently sampled scenarios under its generator. One scenario passes only when all its assertions pass. The six generators cover rotated contact and separation, fiber fields and shading, simultaneous joint poses, layer and section operations, quiz selection and grading, and extrinsic viewing. The extrinsic checks vary the region, group, side, part, tissue layer, fascial covering, trace, bone display, camera aspect and chosen end. Every visible vertex must fit inside the camera frustum. Review also compares indexed distances to direct triangle searches for displaced points sampled from the fitted tendon rims. Move compares a sampled vertex from each of 262 skins in every pose with MuJoCo within 0.01 mm. A pose counts once. The other regressions and screenshots contribute no observations to the statistical bounds.
+Each family has 300 fixed, independently sampled scenarios under its generator. One scenario passes only when all its assertions pass. The six generators cover rotated contact and separation, fiber fields and shading, simultaneous joint poses, layer and section operations, quiz selection and grading, and extrinsic viewing. The extrinsic checks vary the region, group, side, part, tissue layer, fascial covering, trace, bone display, camera aspect and chosen end. The full course must fit inside the camera frustum. Separate checks cover all 132 junctions, including trace visibility, the 66 close-ups and the manual skeleton override. Review also compares indexed distances to direct triangle searches for displaced points sampled from the fitted tendon rims. Move compares a sampled vertex from each of 262 skins in every pose with MuJoCo within 0.01 mm. A pose counts once. The other regressions and screenshots contribute no observations to the statistical bounds.
 
 Require a one-sided exact binomial lower bound of at least 96% **in each family**. Bonferroni divides 0.05 by six for 95% simultaneous coverage under independent draws within each family. At 300 trials, 296 passes meet the rule and 295 do not. This describes scenario reliability under the test generators on this setup. It cannot estimate performance on a population of animals, browsers or users.
 
