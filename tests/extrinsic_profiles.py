@@ -8,6 +8,10 @@ import numpy as np
 # Orient the first principal axis toward the insertion in MuJoCo coordinates.
 # The iliopsoas model joins the two bellies before the separate free tendon.
 matches = {
+    'anconeus': ('anconeus', 2, -1),
+    'triceps-brachii_accessory': ('triceps_brachii_accessory', 2, -1),
+    'supinator': ('supinator', 2, -1),
+    'pronator-teres': ('pronator_teres', 2, -1),
     'Latissimus dorsi': ('latissimus_dors', 0, 1),
     'Omotransversarius': ('omotransversarius', 2, -1),
     'Psoas major': ('psoas_major', 0, -1),

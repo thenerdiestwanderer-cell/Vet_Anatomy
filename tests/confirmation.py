@@ -17,8 +17,8 @@ def inventory(folder):
     if (paths['errors'] or len(paths['rows']) != 144 or len(existing) != 12 or
             not existing.issubset(atlas) or any(v['manual'] for v in paths['rows'].values())):
         raise ValueError('Expected all 144 paths with the default landmarks.')
-    if (scan['missing'] or len(atlas) != 264 or len(set(movement)) != 425 or
-            len(movement) != 425 or sum(k.startswith('dog_muscular_') for k in atlas) != 149):
+    if (scan['missing'] or len(atlas) != 272 or len(set(movement)) != 425 or
+            len(movement) != 425 or sum(k.startswith('dog_muscular_') for k in atlas) != 157):
         raise ValueError('Inventory changed. Review the denominator before continuing.')
     for name, data in atlas.items():
         yield ('Atlas', name, data['source'], ' | '.join(data['flags']))

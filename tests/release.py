@@ -290,7 +290,7 @@ if __name__ == '__main__':
                 page.click('#saveScan')
             download.value.save_as(out / 'review.json')
             report = json.loads((out / 'review.json').read_text())
-            assert len(report['rows']) == 264 and not report['missing']
+            assert len(report['rows']) == 272 and not report['missing']
             print(page.inner_text('#scanState'))
             check_attachments(report)
             check_extrinsic(report)

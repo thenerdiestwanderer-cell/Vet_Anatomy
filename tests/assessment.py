@@ -155,7 +155,7 @@ with sync_playwright() as pw, TemporaryDirectory() as folder:
           return items.length;
         }""")
         print(group, totals[group], 'selectable')
-    assert list(totals.values()) == [264, 132, 32, 132, 68, 425]
+    assert list(totals.values()) == [272, 132, 32, 132, 68, 425]
     page.set_viewport_size({'width': 390, 'height': 844})
     page.select_option('#assessGroup', 'Interfaces')
     page.click('#assessTotals summary')

@@ -956,7 +956,45 @@ local({
   return combined;
  }
  const paws=new Map(),pawMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8,side:THREE.DoubleSide});
+ // Atlas guide points in mm. Only section proportions come from the other dog.
+ const elbowFits={
+  'anconeus':['ulna',2.48,3.65,[[74,272,165],[78,263,157],[82,254,149],[75,249,139]]],
+  'triceps-brachii_accessory':['ulna',4.57,5.12,[[66,343,206],[61,329,195],[62,317,179],[66,298,165],[65,283,148],[66,271,135]]],
+  'supinator':['radius',4.69,1.97,[[81,248,165],[84,236,168],[79,229,173],[73,220,174],[68,208,172]]],
+  'pronator-teres':['radius',3.0,3.6,[[51,244,166],[50,228,174],[58,207,172],[57,200,170],[65,180,174]]]
+ };
+ function buildElbow(){
+  const layer=layers.get('muscular');
+  for(const [id,[target,w,d,line]] of Object.entries(elbowFits))for(const side of ['L','R']){
+   const key='dog_muscular_'+id+'_candidate_'+side;
+   if(layer.groups.has(key))continue;
+   const points=line.map(([x,y,z])=>new THREE.Vector3(side==='L'?-x:x,y,-z).multiplyScalar(.001));
+   const startSurface=worldSurface(boneMesh('humerus',side)),endSurface=worldSurface(boneMesh(target,side));
+   for(const [i,surface] of [[0,startSurface],[points.length-1,endSurface]]){
+    const p=closestSurface(surface,points[i]);
+    if(p.distanceTo(points[i])>.012)throw Error('Unexpected elbow landmark '+key);
+    points[i]=p;
+   }
+   const profile=(axis,r)=>[18,...skinProfiles[id][axis],20].map(v=>v*r/100000);
+   const g=cctSweep(points,profile(0,w),profile(1,d),{startSurface,endSurface});
+   // Only the accessory head has a long free tendon in this set.
+   const colors=[],belly=new THREE.Color(0xad3929),tendon=new THREE.Color(0xefdcb8);
+   for(let i=0;i<64;i++){
+    const t=i/63;
+    const extent=id==='triceps-brachii_accessory'?THREE.MathUtils.smoothstep(t,.40,.63):0;
+    const shade=belly.clone().lerp(tendon,extent);
+    for(let j=0;j<24;j++)colors.push(shade.r,shade.g,shade.b);
+   }
+   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+   const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.82,side:THREE.DoubleSide});
+   const m=new THREE.Mesh(g,mat);
+   m.name=key;m.visible=false;
+   m.userData={key:'muscular|'+key,layer:'muscular',originalMaterial:mat,elbowFit:true};
+   scene.add(m);layer.groups.set(key,[m]);
+  }
+ }
  function buildPaws(){
+  buildElbow();
   for(const region of ['paw','hind'])buildFeet(region);
  }
  function buildFeet(region){
@@ -1531,7 +1569,7 @@ local({
     for(const [name,meshes] of layer.groups){
      if(!name.startsWith(bone?'dog_skeletal_':'dog_muscular_'))continue;
      for(const m of meshes){
-      if(m.userData.experimentalShoulder||m.userData.experimentalCct||m.userData.forearmFit)continue;
+      if(m.userData.experimentalShoulder||m.userData.experimentalCct||m.userData.forearmFit||m.userData.elbowFit)continue;
       atlas.add(m.userData.baseGeometry||m.geometry,bone?0:1,m);
      }
     }
@@ -1724,6 +1762,10 @@ supraspinatus|10|2|scapula humerus|Supraspinous fossa|Greater tubercle|Extend an
 infraspinatus|10|2|scapula humerus|Infraspinous fossa|Greater tubercle|Stabilize and laterally rotate shoulder|Suprascapular
 brachialis|10|2|humerus ulna,radius|Proximal caudal humerus|Ulnar and radial tuberosities|Flex elbow|Musculocutaneous
 biceps-brachii|10|2|scapula radius,ulna|Supraglenoid tubercle|Radial and ulnar tuberosities|Flex elbow and extend shoulder|Musculocutaneous
+anconeus|10|3|humerus ulna|Lateral supracondylar crest and both epicondyles, lateral origin sampled|Lateral olecranon|Extend elbow|Radial
+triceps-brachii_accessory|10|3|humerus ulna|Neck of humerus|Olecranon via long tendon|Extend elbow|Radial
+supinator|11|3|humerus radius|Lateral epicondyle|Cranial proximal radius|Supinate forearm and assist elbow flexion|Radial
+pronator-teres|11|1|humerus radius|Medial epicondyle|Medial border of proximal to middle radius|Pronate forearm and assist elbow flexion|Median
 triceps-brachii_medial|10|3|humerus ulna|Medial proximal humerus|Olecranon|Extend elbow|Radial
 triceps-brachii_long|10|1|scapula ulna|Caudal scapular border|Olecranon|Extend elbow and flex shoulder|Radial
 triceps-brachii_lateral|10|1|humerus ulna|Lateral proximal humerus|Olecranon|Extend elbow|Radial
@@ -1829,6 +1871,10 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  // MusculoskeletalDog rest skin sections, normalized to each skin's peak
  // breadth and thickness. See tests/extrinsic_profiles.py for the measurements.
  const skinProfiles={
+  'anconeus':[[18,25,29,34,40,45,51,57,63,69,75,81,88,96,100,93,82,68,48],[29,54,69,78,82,87,85,84,83,82,77,72,77,85,100,90,81,81,79]],
+  'triceps-brachii_accessory':[[50,80,96,100,93,85,75,66,54,38,23,16,13,13,12,12,12,12,12],[77,95,100,100,93,85,73,61,49,38,31,27,25,23,23,22,22,21,21]],
+  'supinator':[[49,64,73,80,86,91,95,98,100,100,100,99,98,95,90,86,79,66,46],[55,49,54,62,70,70,79,86,88,89,92,94,95,97,97,95,100,86,61]],
+  'pronator-teres':[[40,47,58,71,82,88,93,96,100,99,98,96,90,84,77,68,59,49,37],[38,45,43,51,65,76,95,98,100,98,95,91,84,77,70,61,52,45,35]],
   'Latissimus dorsi':[[25,36,45,54,62,71,80,90,100,90,76,69,63,56,47,36,24,16,13],[29,39,46,55,66,77,87,96,100,99,67,49,42,43,41,41,36,29,23]],
   'Omotransversarius':[[36,36,40,45,51,57,64,69,74,80,83,86,89,90,91,93,95,100,67],[44,49,55,59,61,66,69,71,75,75,74,75,76,83,92,100,90,70,53]],
   'Psoas major':[[19,25,35,42,36,49,57,56,71,62,63,64,76,100,76,52,49,46,35],[20,21,24,31,34,33,44,30,37,39,38,43,53,70,79,90,100,93,59]],
@@ -2225,7 +2271,7 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  function expectedKeys(){
   const keys=[];
   for(const name of guide.keys()){
-   const candidate=name.startsWith(cctPrefix)||Object.hasOwn(shoulderSpecs,name)||Object.hasOwn(forearmFits,name);
+   const candidate=name.startsWith(cctPrefix)||Object.hasOwn(shoulderSpecs,name)||Object.hasOwn(elbowFits,name)||Object.hasOwn(forearmFits,name);
    const base='dog_muscular_'+name+(candidate?'_candidate':'');
    keys.push(...(name==='diaphragm'?[base]:[base+'_L',base+'_R']));
   }
@@ -3385,7 +3431,7 @@ function prepareSurface(mesh,bone,tendon){
      m.geometry=tail&&pawEnabled('hind',side)&&(dissect||mode==='Study')?tail:m.userData.source;
     }
     if(!m.visible)continue;
-    const color=!!m.userData.fiber&&mode==='Fibers'||!!estimate&&!(dissect&&selected);
+    const color=!!m.userData.fiber&&mode==='Fibers'||(!!estimate||!!m.userData.elbowFit)&&!(dissect&&selected);
     if(mat.vertexColors!==color){mat.vertexColors=color;mat.needsUpdate=true;}
     mat.color.setHex(color?0xffffff:dissect&&selected?0x008984:bone?0xdac9ac:isCctCandidate(key)?0xe9c88b:0xb13b2d);
     mat.opacity=dissect?(bone?1:+$('labAlpha').value/100):selected?1:.35;
@@ -3413,7 +3459,7 @@ function prepareSurface(mesh,bone,tendon){
   const inputs=Object.fromEntries([...form.querySelectorAll('[data-entry]')].map(e=>[e.dataset.entry,e]));
   const records=new Map(),assessmentRest=new THREE.Group(),selectedMaterial=materialFor(0x067e76);
   world.add(assessmentRest);
-  const sizes={Interfaces:132,Extrinsic:68,Junctions:32,Attachments:132,Atlas:264,Movement:425};
+  const sizes={Interfaces:132,Extrinsic:68,Junctions:32,Attachments:132,Atlas:272,Movement:425};
   const title={Interfaces:'Extrinsic junctions',Extrinsic:'Extrinsic muscles and tendons',Junctions:'Intrinsic junctions',
    Attachments:'Attachment paths',Atlas:'Atlas surfaces',Movement:'Movement surfaces at rest'};
   const idFor=(view,surface)=>view+'|'+surface;
@@ -3820,6 +3866,7 @@ function prepareSurface(mesh,bone,tendon){
     if(list.length!==1)throw Error('Ambiguous surface '+key);
     const m=prepareSurface(list[0],id==='skeletal',isCctCandidate(key));
     m.userData.owner=list[0].userData.owner;
+    m.userData.elbowFit=list[0].userData.elbowFit;
     m.userData.forearmFit=list[0].userData.forearmFit;
     if(paws.has(key)||key.startsWith(plantarPart)||m.userData.owner)m.userData.source=m.geometry;
     m.name=key;meshes.set(key,m);atlas.add(m);bounds.expandByObject(m,true);

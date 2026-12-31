@@ -29,7 +29,7 @@ window.testLab = async ({seed, names, cases}) => {
   const keys=[...meshes.keys()],soft=keys.filter(k=>k.startsWith('dog_muscular_'));
   const fibers=soft.filter(k=>meshes.get(k).userData.fiber);
   const candidate=soft.filter(k=>k.includes('_candidate_'));
-  check(soft.length===149&&keys.length===264&&candidate.length===34,'inventory');
+  check(soft.length===157&&keys.length===272&&candidate.length===42,'inventory');
   check(soft.every(k=>description(k)&&expectedKeys().includes(k)),'study coverage');
   check(fibers.length>0,'fiber data unavailable');
   for(const k of soft){
@@ -38,6 +38,31 @@ window.testLab = async ({seed, names, cases}) => {
     const source=original.userData.baseGeometry||original.geometry;
     check(g!==source&&g.attributes.position.array.every((x,i)=>x===source.attributes.position.array[i]),k);
     check(targetsFor(k).every(([,target])=>meshes.has(target)),'Missing target '+k);
+  }
+  // Check each seated end separately. Only faces sharing the two
+  // terminal rings may contact bone on the new elbow muscles.
+  for(const side of ['L','R']){
+    const bones=new Map(['humerus','radius','ulna'].map(name=>
+      [name,auditGeometry(meshes.get('dog_skeletal_'+name+'_'+side),MeshBVH)]));
+    for(const [id,target] of Object.entries({anconeus:'ulna','triceps-brachii_accessory':'ulna',
+      supinator:'radius','pronator-teres':'radius'})){
+      const key='dog_muscular_'+id+'_candidate_'+side;
+      const g=meshes.get(key).geometry.clone(),pos=g.attributes.position;
+      check(pos.count===64*24,'elbow sections '+key);
+      for(const [bone,start] of [['humerus',0],[target,pos.count-24]]){
+        const surface=bones.get(bone).boundsTree;
+        for(let i=start;i<start+24;i++){
+          const point=V3().fromBufferAttribute(pos,i).multiplyScalar(1000);
+          check(surface.closestPointToPoint(point).distance<.001,'unseated '+bone+' '+key);
+        }
+      }
+      const strip=6*24;
+      g.setIndex(Array.from(g.index.array.slice(strip,62*strip)));
+      const body=auditGeometry(new THREE.Mesh(g),MeshBVH);
+      for(const [name,bone] of bones)check(!contact(body,bone),'bone crossing '+key+' '+name);
+      body.dispose();g.dispose();
+    }
+    for(const bone of bones.values())bone.dispose();
   }
   // Cross-check the indexed endpoint distances against a direct triangle search.
   const rims=[],targets=new Map();
