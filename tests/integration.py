@@ -64,6 +64,30 @@ with sync_playwright() as pw:
     expect(page.locator('#fields')).to_contain_text('Supraglenoid')
     print('Atlas → Fibers → Study passed')
 
+    mode('Extrinsic')
+    expect(page.locator('#labChoice')).to_be_hidden()
+    for side in 'LR':
+        page.select_option('#extraSide', side)
+        for region, muscle, part, count in [('fore', 'serratus', 'Serratus thoracis · rib 8', 14),
+                                            ('hind', 'iliopsoas', 'Common iliopsoas tendon', 4)]:
+            page.select_option('#extraRegion', region)
+            page.select_option('#extraMuscle', muscle)
+            expect(page.locator('#extraPart option')).to_have_count(count)
+            page.select_option('#extraPart', part)
+            expect(page.locator('#labCaption')).to_contain_text(part)
+            expect(page.locator('#extraRoute')).to_be_visible()
+            page.select_option('#extraBones', 'off')
+            page.check('#extraTrace')
+            capture(muscle + '-' + side)
+            page.select_option('#extraBones', 'ends')
+            page.click('#extraOrigin')
+            page.click('#extraInsertion')
+            page.click('#labFrame')
+            page.uncheck('#extraTrace')
+    mode('Study')
+    expect(pick).to_have_value('dog_muscular_biceps-brachii_L')
+    print('Bilateral extrinsic selection, rendering, zoom and return passed')
+
     # Recover from an unavailable rig without losing access to the atlas.
     page.route('**/dog-*.zip', unavailable, times=1)
     mode('Move')

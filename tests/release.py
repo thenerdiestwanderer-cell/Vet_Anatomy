@@ -1,4 +1,4 @@
-"""Run a fixed five-family sample and a separate full-inventory review."""
+"""Run a fixed six-family sample and a separate full-inventory review."""
 from hashlib import sha256
 import io
 import json
@@ -10,7 +10,7 @@ import zipfile
 from playwright.sync_api import sync_playwright, expect
 
 
-def lower_bound(passed, n=300, alpha=.01):
+def lower_bound(passed, n=300, alpha=.05/6):
     # Invert P(Binomial(n, p) >= passed) for the one-sided exact bound.
     lo, hi = 0., 1.
     for _ in range(52):
@@ -120,6 +120,45 @@ def check_attachments(report):
         assert len(heel) == 6 and all(r['to'] == f'dog_skeletal_tarsus_{side}' for r in heel)
 
 
+def check_extrinsic(report):
+    rows = report['extrinsic']
+    assert len(rows) == 68
+    for metric, count in [('startMm', 54), ('endMm', 60), ('joinMm', 8)]:
+        values = [r[metric] for r in rows.values() if r[metric] is not None]
+        assert len(values) == count and min(values) >= 0 and max(values) <= .05
+    for key, row in rows.items():
+        assert key.endswith('_' + row['side']) and row['samplesPerEnd'] == 33
+        assert row['status'] == 'Unconfirmed' and not row['flags'] and not row['crossings'], key
+        assert row['minAreaMm2'] > 0 and all(math.isfinite(x) for x in row['start'] + row['end'])
+        assert (row['from'] is None) == (row['startMm'] is None)
+        assert (row['to'] is None) == (row['joinMm'] is not None)
+        for end in ('from', 'to'):
+            bone = row[end]
+            if bone and bone.endswith(('_L', '_R')):
+                assert bone.endswith(key[-2:])
+        if row['group'] in ('deep', 'superficial'):
+            assert row['to'] == 'dog_skeletal_humerus' + key[-2:] and row['end'][1] > 295
+    for side in 'LR':
+        def part(name):
+            return rows[f'{name}_{side}']
+
+        for name in ('Psoas major', 'Iliacus'):
+            assert part(name)['peer'] == 'Common iliopsoas tendon_' + side
+        for name in ('mastoid', 'cervical'):
+            assert part('Cleidocephalicus · ' + name)['peer'] == 'Cleidobrachialis_' + side
+        for i in range(1, 9):
+            r = part(f'Serratus thoracis · rib {i}')
+            assert r['from'] == f'dog_skeletal_ribs_{i}_{side}' and r['to'] == 'dog_skeletal_scapula_' + side
+        for i in range(3, 8):
+            assert part(f'Serratus cervicis · C{i}')['to'] == 'dog_skeletal_scapula_' + side
+        for name in ('Psoas minor', 'Quadratus lumborum'):
+            assert part(name)['to'] == 'dog_skeletal_os-coxae_' + side
+        for name in ('Superficial gluteal', 'Piriformis', 'Common iliopsoas tendon'):
+            assert part(name)['to'] == 'dog_skeletal_femur_' + side
+        assert abs(part('Common iliopsoas tendon')['end'][0]) < 50
+        assert part('Superficial gluteal')['end'][1] < part('Piriformis')['end'][1]
+
+
 def inject(route):
     response = route.fetch()
     source = response.text()
@@ -208,6 +247,7 @@ if __name__ == '__main__':
             assert len(report['rows']) == 256 and not report['missing']
             print(page.inner_text('#scanState'))
             check_attachments(report)
+            check_extrinsic(report)
             fault = page.evaluate('window.testWrongToe()')
             (out / 'wrong-toe.json').write_text(json.dumps(fault, indent=2))
             page.select_option('#attachments', 'flexors_L')
@@ -224,6 +264,6 @@ if __name__ == '__main__':
             expect(page.locator('#compareLabels strong')).to_have_count(3, timeout=660000)
         browser.close()
     assert not errors, errors
-    assert len(result['results']) == 5
+    assert len(result['results']) == 6
     if any(r['lower'] < .96 for r in result['results']):
         raise SystemExit('Software threshold not met')

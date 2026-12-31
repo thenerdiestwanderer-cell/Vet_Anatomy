@@ -30,6 +30,11 @@ def inventory(folder):
         raise ValueError('Expected 24 junctions paired with their origins.')
     for name, row in junctions.items():
         yield ('Junctions', name, row['method'], '')
+    parts = scan['extrinsic']
+    if len(parts) != 68 or any(len([k for k in parts if k.endswith('_' + side)]) != 34 for side in 'LR'):
+        raise ValueError('Expected 34 extrinsic and related parts per side.')
+    for name, row in parts.items():
+        yield ('Extrinsic', name, row['group'], ' | '.join(row['flags']))
     for name in movement:
         yield ('Movement', name, 'MusculoskeletalDog', '')
 
@@ -66,7 +71,7 @@ if __name__ == '__main__':
     if reviewed - all_ids:
         raise ValueError('Unexpected structure')
     ok = True
-    for group in ['Atlas', 'Attachments', 'Junctions', 'Movement']:
+    for group in ['Atlas', 'Attachments', 'Junctions', 'Extrinsic', 'Movement']:
         ids = {k for k in all_ids if k[0] == group}
         count = len(reviewed & ids)
         need = math.ceil(.96 * len(ids))

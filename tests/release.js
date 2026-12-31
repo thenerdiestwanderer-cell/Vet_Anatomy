@@ -226,6 +226,65 @@ window.testLab = async ({seed, names, cases}) => {
     check(($('mark').textContent==='Correct.')===correct&&!$('reading').hidden,'grading');
     pick.onchange();check($('exam').hidden,'reset');
   });
+  await change('Extrinsic');
+  check(extraParts.length===68&&girdle.visible&&!atlas.visible&&!rig.group.visible,'extrinsic isolation');
+  const foreCounts={trapezius:2,rhomboid:3,brachio:3,omo:1,latissimus:1,superficial:2,deep:2,serratus:13};
+  const hindCounts={iliopsoas:3,minor:1,quadratus:1,gluteal:1,piriformis:1};
+  for(const r of extraParts){
+    const g=r.geometry,markings=g.userData.transitions;
+    check(g.attributes.color.array.every(Number.isFinite),'color '+r.key);
+    check(markings.length===(r.name==='Common iliopsoas tendon'?0:2),'transitions '+r.key);
+    check(r.trace.geometry.attributes.position.count===markings.length*64,'trace '+r.key);
+  }
+  // Verify the report on damaged copies, with no changes to the visible anatomy.
+  const broken=extraParts.filter(r=>r.side==='R'&&r.group==='iliopsoas')
+    .map(r=>({...r,geometry:r.geometry.clone()}));
+  const boneIndex=new Map(broken.flatMap(r=>[r.from,r.to]).filter(Boolean)
+    .map(k=>[k,auditGeometry(meshes.get(k),MeshBVH)]));
+  const muscleEnd=broken.find(r=>r.name==='Psoas major').geometry.attributes.position;
+  muscleEnd.setXYZ(muscleEnd.count-3,0,0,0);
+  const tendon=broken.find(r=>r.to).geometry.attributes.position;
+  tendon.setXYZ(tendon.count-3,0,0,0);
+  const fault=auditGirdles(broken,boneIndex,MeshBVH);
+  for(const g of boneIndex.values())g.dispose();
+  check(fault['Psoas major_R'].joinMm>100&&fault['Psoas major_R'].flags.length,'missed broken join');
+  check(fault['Common iliopsoas tendon_R'].endMm>100&&fault['Common iliopsoas tendon_R'].flags.length,'missed rim');
+  trials('Extrinsic',()=>{
+    const front=random()<.5,counts=front?foreCounts:hindCounts;
+    const id=sample(Object.keys(counts)),side=sample(['L','R']),aspect=.45+random()*1.95;
+    const boneMode=sample(['all','ends','off']),trace=random()<.5,which=sample([0,1]);
+    const part=Math.floor(random()*(counts[id]+1));
+    region.value=front?'fore':'hind';laterality.value=side;chooseRegion();
+    camera.aspect=aspect;camera.updateProjectionMatrix();
+    muscle.value=id;chooseGroup();
+    check(component.options.length===counts[id]+1,'picker '+id);
+    component.selectedIndex=part;
+    $('extraBones').value=boneMode;$('extraTrace').checked=trace;
+    drawGirdle();camera.updateMatrixWorld();
+    const active=extraParts.filter(r=>r.mesh.visible),v=V3();
+    check(active.length===(part?1:counts[id]),'part selection '+id);
+    const endpoints=new THREE.Box3(),boneKeys=new Set();
+    for(const r of active){
+      check(r.group===id&&r.side===side&&r.trace.visible===trace,'side or trace '+r.key);
+      if(part)check(r.name===component.value,'part mismatch');
+      for(const k of [r.from,r.to])if(k)boneKeys.add(k);
+      endpoints.expandByPoint(girdleEnd(r,which));
+      const p=r.geometry.attributes.position;
+      for(let i=0;i<p.count;i++){
+        v.fromBufferAttribute(p,i).project(camera);
+        check(Math.abs(v.x)<1&&Math.abs(v.y)<1&&Math.abs(v.z)<1,'outside camera '+r.key);
+      }
+    }
+    for(const m of girdle.children)if(m.material===context){
+      if(boneMode!=='all')check(m.visible===(boneMode==='ends'&&boneKeys.has(m.name)),'bone visibility');
+      if(m.visible&&/_[LR]$/.test(m.name))check(m.name.endsWith(side),'opposite skeleton');
+    }
+    frameGirdle(which);
+    check(orbit.target.distanceTo(endpoints.getCenter(v))<1e-7&&camera.position.distanceTo(orbit.target)>.02,'end zoom');
+  });
+  resizePlot();
+  await change('Review');
+  check(!girdle.visible&&atlas.visible,'restore atlas');
   return {seed,results,maxError,fiberFields:fibers.length,
           movementSurfaces:[...dog.muscles.keys(),...dog.bones.keys()]};
 };

@@ -7,12 +7,41 @@ Use R 4.0+ with Shiny and a WebGL2 browser. From the checkout run `source("app.R
 Select a bone or muscle in the atlas before opening **Anatomy lab** to inspect that surface in Review. For a grouped gastrocnemius, Review opens the medial head on the selected side. Choose a specific head in the atlas source review to open it directly. Move selects a joint in the corresponding region when available. Its example pair can differ from the selected muscle. Opening the left calf CT comparison from Dissect keeps your section, hidden surfaces and local photo in the underlying lab until you close it.
 
 - **Review** shows a muscle or candidate alongside its target bones or adjacent tendon segments. Choose **Check atlas** to examine the loaded rest geometry and **Save report** for the full JSON. The first check uses [three-mesh-bvh 0.8.3](https://github.com/gkjohnson/three-mesh-bvh/tree/v0.8.3). Allow a minute or more on slower machines.
+- **Extrinsic** shows estimated muscle and tendon courses for both sides of the neck, trunk and pelvis. Choose a muscle or trace an individual part.
 - **Fibers** isolates each available head. The 115 original surfaces retain their positions. Short line segments follow the estimated direction field, with a smooth color transition driven by the fourth fiber attribute. Candidates without that field have no synthetic fibers. The fascia lata region in Move uses a named source surface. Separate aponeurosis geometry remains unavailable.
 - **Move** uses the [pinned MusculoskeletalDog model](https://github.com/vittorione94/MusculoskeletalDog/tree/2e87897e78cc99ecfcab930869a5b68c0fb1605a). Select either side, adjust the joint, or play a cycle. XML joint frames and SKN weights drive the bones and soft tissue. Rust and teal identify examples of opposing actions. The rust readout measures change in straight endpoint distance. It omits wrapping, muscle force and activation. The three gaits illustrate timing without contact dynamics or clinical calibration.
 - **Dissect** supports click selection, removal, undo, transparency, approximate depth groups and three clipping planes. A cut exposes open surfaces. The CT control opens the existing [comparison](COMPARISON.md) for three left calf segmentations. There is no diagnostic slice stack.
 - **Study** covers attachments, actions, nerves, selected arterial examples, regional clinical context, and self-tests. Tendon segments use continuity and function questions. **Compare a specimen photo** reads JPEG, PNG and WebP images directly, or from a ZIP or DOCX. It reads archives up to 512 MiB and embedded images up to 32 MiB each. The browser drops its references when you clear or close the lab. It does not submit the file to Shiny, retain labels from a Word layout or register photos to 3D coordinates.
 
 The study cards are provisional. Compare the dog-specific sections in the [NC State dissection guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/) and [Minnesota lab guide](https://open.lib.umn.edu/dogcatanatomylabguide/). A regional artery list does not establish each muscle's blood supply. Treat origins, insertions, layers and branch assignments as review targets.
+
+## Extrinsic muscles and related pelvic attachments
+
+Open **Extrinsic** in the anatomy lab. Select a region, side and muscle. **Trace a part** isolates an individual head, rib slip or the common iliopsoas tendon. **Zoom to start** and **Zoom to end** follow the displayed part or parts in model order. For example, a single iliacus ends at the common tendon. Use **Fit view** for the complete course. Switch between regional bones, attachment bones and soft tissue alone. The trace outlines the estimated halfway change in color between muscle and connective tissue. The isolated common tendon stays ivory throughout.
+
+### What to look for
+
+| Region | Parts on each side | Comparison |
+| --- | ---: | --- |
+| Dorsal shoulder | 5 | Cervical and thoracic trapezius reach the scapular spine. The three rhomboideus parts reach the dorsal border. |
+| Neck and arm | 4 | The two cleidocephalicus parts meet cleidobrachialis at a fibrous intersection. Omotransversarius runs from the atlas toward the acromion. |
+| Chest and back | 5 | Compare the two superficial pectoral parts at the humeral crest with deep pectoral paths toward the two tubercles. Follow the flat latissimus insertion to the medial humerus. |
+| Muscular sling | 13 | Follow five cervical and eight rib slips of serratus ventralis to the medial scapula. |
+| Hip flexor | 3 | Psoas major and iliacus meet a short common tendon at the medial approach to the lesser trochanter. |
+| Lumbar support | 2 | Psoas minor ends near the iliopubic eminence. Quadratus lumborum approaches the iliac crest. Neither crosses the hip. |
+| Adjacent sacral attachments | 2 | Compare the superficial gluteal aponeurosis at the third trochanter with the piriformis tendon at the greater trochanter. |
+
+The thoracic limb has a muscular sling. The pelvic limb has a bony connection at the sacroiliac joint. The pelvic view separates the direct lumbar contribution to the hip flexor from the sublumbar stabilizers and adjacent gluteal muscles.
+
+### Evidence and limits
+
+- [NC State thoracic limb dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-3-extrinsic-thoracic-limb-muscles-mm/) describes each of the eight groups. In dogs the superficial pectorals attach to the proximal humerus. The original imported surface extends into the forearm. The new reconstruction stops at the humeral crest. The original atlas also lacks a rhomboideus entry.
+- [NC State pelvis and thigh dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-4-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/) describes the iliopsoas convergence and the two gluteal tendon targets. [Canine iliopsoas ultrasound](https://pmc.ncbi.nlm.nih.gov/articles/PMC12983956/) provides context for the distal tendon and the limits of measurement. The new course starts farther cranially in the lumbar region than the source surface.
+- [Psoas minor attachment](https://onlinepethealth.com/what-do-we-really-know-about-iliopsoas-strain/), [quadratus lumborum relations](https://pmc.ncbi.nlm.nih.gov/articles/PMC8532639/) and [canine sublumbar anatomy](https://pubmed.ncbi.nlm.nih.gov/32014397/) inform the pelvic support paths.
+
+The app constructs a separate rest model from hand-placed sections in the pinned skeleton's coordinate frame. Width, depth, attachment extent and the color transition fractions are illustrative. Broad fascial origins and multi-level attachments are simplified. The rib and cervical levels are modeling choices. Tight spacing between the source scapula and ribs limits the cranial rib slips to short dorsal paths. The model omits detailed fascia, internal aponeuroses, dynamic wrapping and muscle-to-muscle clearance tests. **Review**, **Dissect**, **Study** and **Move** retain their original data. The original atlas checklist still reports the missing source rhomboideus.
+
+**Check atlas** includes the separate `extrinsic` records. Bone endpoints use the nearest triangles of the corresponding side. Each distance is the largest gap among 32 rim samples and one center. At the shared intersections, the same 33 positions are compared between components. The shaft excludes faces incident on the first or last ring for assigned bones. Other bones are tested against the complete mesh. A gap over 0.05 mm, a degenerate face, a missing expected connection or an unexpected bone crossing raises a flag. This checks construction and continuity. It cannot establish the correct location on a bone or the actual extent of a tendon.
 
 ## Muscle–tendon junctions and origins
 
@@ -96,26 +125,26 @@ New atlas downloads use [Vet Atlas bdd9439](https://github.com/Ketbome/vet-atlas
 
 ## Release procedure
 
-Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 556 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
+Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 624 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
 
 ```sh
 python tests/integration.py
-python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 3652233907
+python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 1086763096
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result
 ```
 
-The integration test drives the visible controls without injecting code. It cycles through all sixteen attachment views, switches between source and estimate, and checks cleanup on entering Move. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
+The integration test drives the visible controls without injecting code. It checks bilateral extrinsic selection and rendering, cycles through all sixteen attachment views, switches between source and estimate, and checks cleanup on entering Move. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
 
 Choose one fresh random 32-bit seed before a future release run, save it and use it to reproduce failures. The example seed reproduces this preview. Use a new output directory. The browser suite injects assertions into a local response. The app itself exposes no test interface.
 
-Each family has 300 fixed, independently sampled scenarios under its generator. One scenario passes only when all its assertions pass. The five generators cover rotated contact and separation, fiber fields and shading, simultaneous joint poses, layer and section operations, and quiz selection and grading. Review also compares indexed distances to direct triangle searches for displaced points sampled from the fitted tendon rims. Move compares a sampled vertex from each of 262 skins in every pose with MuJoCo within 0.01 mm. A pose counts once. The other regressions and screenshots contribute no observations to the statistical bounds.
+Each family has 300 fixed, independently sampled scenarios under its generator. One scenario passes only when all its assertions pass. The six generators cover rotated contact and separation, fiber fields and shading, simultaneous joint poses, layer and section operations, quiz selection and grading, and extrinsic viewing. The extrinsic checks vary the region, group, side, part, trace, bone display, camera aspect and chosen end. Every visible vertex must fit inside the camera frustum. Review also compares indexed distances to direct triangle searches for displaced points sampled from the fitted tendon rims. Move compares a sampled vertex from each of 262 skins in every pose with MuJoCo within 0.01 mm. A pose counts once. The other regressions and screenshots contribute no observations to the statistical bounds.
 
-Require a one-sided exact binomial lower bound of at least 96% **in each family**. Bonferroni divides 0.05 by five for 95% simultaneous coverage under independent draws within each family. At 300 trials, 296 passes meet the rule and 295 do not. This describes scenario reliability under the test generators on this setup. It cannot estimate performance on a population of animals, browsers or users.
+Require a one-sided exact binomial lower bound of at least 96% **in each family**. Bonferroni divides 0.05 by six for 95% simultaneous coverage under independent draws within each family. At 300 trials, 296 passes meet the rule and 295 do not. This describes scenario reliability under the test generators on this setup. It cannot estimate performance on a population of animals, browsers or users.
 
 ### Independent anatomy requirement
 
-The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 102 of the 106 additional attachment segments, all 24 junctions and 408 of the 425 movement surfaces. Each group must reach 96% separately. Even 23 of 24 junctions would fall below that cutoff. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
+The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 102 of the 106 additional attachment segments, all 24 junctions, 66 of 68 extrinsic and related components and 408 of the 425 movement surfaces. Each group must reach 96% separately. Even 23 of 24 junctions would fall below that cutoff. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
 
 For each confirmed row, record an independent specimen or dissection reference with a stable locator, the specific landmarks checked on this geometry, reviewer and date. Review identity, side, shape, and applicable attachments and course. Resolve flags and disagreements. Set `independent` to `yes` and `decision` to `confirmed` only after that assessment. The script checks record completeness and counts. A reviewer must establish that the evidence is genuinely independent and adequate. Study text, simulation agreement, solver outputs and repeated views cannot establish this on their own. Keep the pull request in draft while either requirement is unmet.
 
