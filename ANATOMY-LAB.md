@@ -37,6 +37,12 @@ The assessment covers available surfaces only. The original atlas checklist stil
 
 ## Extrinsic muscles and related pelvic attachments
 
+### Open a tendon directly
+
+On the first page select **Tendon close-up**. In R, setting `options(vet.tendons=TRUE)` before sourcing the app opens that same view at startup. The two shortcuts in **Extrinsic** take you to the latissimus dorsi at the humerus and the psoas major at the common iliopsoas tendon. Both retain the selected side. Switch **Muscle–tendon interface** to **See through the belly** to inspect the internal contact. **Assess** has the review form.
+
+**Review → Original surfaces** and **Fibers** show the selected atlas structure. An isolated triceps head in these views is an intrinsic muscle. **Move** displays the separate MusculoskeletalDog simulation. The extrinsic reconstruction appears in **Extrinsic** and the corresponding **Assess** entries.
+
 Open **Anatomy lab → Extrinsic** and choose a region, side and muscle. **Trace a part** isolates an individual head, slip or the common iliopsoas tendon. **Zoom to start** and **Zoom to end** follow the course in model order. **Fit view** returns to the full course. With **Skeleton** set to **Auto**, the app hides bone in tight close-ups of serratus, rhomboideus and quadratus lumborum. **Fit view** and the start and end course views restore the regional skeleton. Choose a manual skeleton option to keep regional bones, attachment bones or soft tissue alone throughout.
 
 ### Inspect the interface
@@ -69,6 +75,10 @@ The thoracic limb has a muscular sling. The pelvic limb has a bony connection at
 - [Psoas minor attachment](https://onlinepethealth.com/what-do-we-really-know-about-iliopsoas-strain/), [quadratus lumborum relations](https://pmc.ncbi.nlm.nih.gov/articles/PMC8532639/) and [canine sublumbar anatomy](https://pubmed.ncbi.nlm.nih.gov/32014397/) inform the pelvic support paths.
 
 The model has 33 muscle parts per side and two free iliopsoas tendons. Each muscle part has a closed belly and two closed connective ends. The 132 contact zones include short direct attachments, fibrous intersections, raphes, fascial sheets and tendons. Each zone has a tapered inner surface shared by the two adjoining tissues. The line traces its outer edge. The optional translucent cover sits 0.16 mm above the model for visibility. Its offset and the surface grain are illustrative.
+
+The reconstruction uses relative width and thickness from six paired [MusculoskeletalDog](https://github.com/vittorione94/MusculoskeletalDog/tree/2e87897e78cc99ecfcab930869a5b68c0fb1605a) rest skins. They correspond to latissimus dorsi, omotransversarius, psoas major, iliacus, psoas minor and superficial gluteal. The profile script samples 19 planes perpendicular to each skin's long axis. In each section it measures the largest chord and the span perpendicular to it, normalizes each series to its own peak and averages the sides. The hip flexor profiles reserve 13.5 mm for the modeled common tendon. The renderer blends the profiles with the atlas sections, limits expansion and preserves the fitted end rings. Other muscles retain atlas-based sections. Differences in animal size, breed, pose and segmentation can still affect these estimates.
+
+The model treats a flat sheet, a cord and a direct attachment differently. Sheet thickness tapers more than width, cords narrow on both axes and direct attachments keep a short cuff. The estimated junction line follows the visible surface. The fine strands are a visual aid. The test suite checks the outer surface and the buried contact together for intersecting nonadjacent triangles within each reconstructed muscle part.
 
 The app starts from hand-placed sections in the pinned skeleton's rest frame. It looks for a rise in section area in a limited region near each attachment. Broad sheets and short direct attachments use separate estimates. Staggered fiber endings, depth and width are modeled. None has been segmented from a specimen. Broad origins and multi-level attachments are simplified. Tight spacing between the source scapula and ribs limits the cranial rib slips to short dorsal paths. The model omits individual fascial planes, dynamic wrapping and muscle-to-muscle clearance checks. **Review**, **Dissect**, **Study** and **Move** retain their original datasets. The original atlas checklist still reports the missing source rhomboideus.
 
@@ -161,6 +171,7 @@ Use the existing [regression instructions](COMPARISON.md) for the 11 interaction
 ```sh
 python tests/integration.py
 python tests/assessment.py
+python tests/extrinsic_profiles.py ../MusculoskeletalDog/musculoskeletal_dog/assets/skins
 python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 1395533388
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result

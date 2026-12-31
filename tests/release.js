@@ -230,7 +230,24 @@ window.testLab = async ({seed, names, cases}) => {
   check(extraParts.length===68&&girdle.visible&&!atlas.visible&&!rig.group.visible,'extrinsic isolation');
   const foreCounts={trapezius:2,rhomboid:3,brachio:3,omo:1,latissimus:1,superficial:2,deep:2,serratus:13};
   const hindCounts={iliopsoas:3,minor:1,quadratus:1,gluteal:1,piriformis:1};
+  // Test the outer shell and a single copy of each internal contact
+  // together. The second, reversed copy intentionally coincides with it.
+  function checkFolds(r){
+    const g=r.connective.clone(),index=Array.from(r.geometry.index.array);
+    for(const b of r.bands)index.push(...g.index.array.slice(b.contactStart,b.contactStart+b.contactCount));
+    g.setIndex(index);
+    const m=auditGeometry({geometry:g,matrixWorld:identity},MeshBVH);
+    const ids=m.index.array;
+    const fold=m.boundsTree.bvhcast(m.boundsTree,identity,{intersectsTriangles:(a,b,i,j)=>{
+      if(i>=j)return false;
+      for(let x=3*i;x<3*i+3;x++)for(let y=3*j;y<3*j+3;y++)if(ids[x]===ids[y])return false;
+      return a.intersectsTriangle(b);
+    }});
+    g.dispose();m.dispose();
+    check(!fold,'self-intersection '+r.key);
+  }
   for(const r of extraParts){
+    if(r.belly)checkFolds(r);
     const g=r.geometry,markings=r.bands;
     check(g.attributes.color.array.every(Number.isFinite),'color '+r.key);
     check(markings.length===(r.name==='Common iliopsoas tendon'?0:2),'transitions '+r.key);
