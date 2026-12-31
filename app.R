@@ -445,6 +445,153 @@ local({
   if(pos.some(v=>!Number.isFinite(v)))throw Error('Nonfinite tendon coordinates');
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();return g;
  }
+ // A distance to the whole phalanges mesh can silently select another toe.
+ // Trace each disconnected piece from a distal seed, then project only onto it.
+ function toeSurface(surface,tip){
+  const {mesh,pts}=surface,idx=mesh.geometry.index;
+  let seed=0;
+  const neighbors=pts.map(()=>[]);
+  for(let i=0;i<pts.length;i++)if(pts[i].distanceToSquared(tip)<pts[seed].distanceToSquared(tip))seed=i;
+  if(pts[seed].distanceTo(tip)>.002)throw Error('Unrecognized digital tip');
+  for(let i=0;i<idx.count;i+=3){
+   const a=idx.getX(i),b=idx.getX(i+1),c=idx.getX(i+2);
+   neighbors[a].push(b,c);neighbors[b].push(c,a);neighbors[c].push(a,b);
+  }
+  const component=new Set([seed]);
+  for(const i of component)for(const j of neighbors[i])component.add(j);
+  const faces=[],others=[];
+  for(let i=0;i<idx.count;i+=3){
+   const list=component.has(idx.getX(i))?faces:others;
+   for(let j=0;j<3;j++)list.push(pts[idx.getX(i+j)]);
+  }
+  const part=worldSurface(new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(faces),pawMaterial));
+  if(part.box.getSize(V3()).length()>.021)throw Error('Digital bones are fused');
+  part.component=Math.min(...component);
+  part.others=new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(others),pawMaterial);
+  return part;
+ }
+ // Forepaw guide points in mm on the pinned Vet Atlas rest pose. Reflect only
+ // the guide, then fit each side to its own triangles. These are hypotheses.
+ function pawPlan(meshes,side){
+  const paths=[],sign=side==='L'?-1:1;
+  const mm=([x,y,z])=>new THREE.Vector3(sign*x,y,-z).multiplyScalar(.001);
+  const bone=name=>'dog_skeletal_'+name+'_'+side;
+  const targets=new Map();
+  function source(name){
+   const key='dog_muscular_'+name+'_'+side,m=meshes.get(key);
+   if(!m)throw Error('Missing '+readable(key));
+   const surface=worldSurface(m),idx=m.geometry.index;
+   // Preserve the proximal tube. Cap its last complete cross-section above
+   // the carpus so the old distal geometry cannot pierce the new paths.
+   const vertices=[],faces=[],map=new Map(),rim=new Set(),edges=[];
+   const keep=i=>surface.pts[i].y>.106;
+   function vertex(i){
+    if(!map.has(i)){map.set(i,vertices.length);vertices.push(surface.pts[i]);}
+    return map.get(i);
+   }
+   for(let i=0;i<idx.count;i+=3){
+    const f=[idx.getX(i),idx.getX(i+1),idx.getX(i+2)],n=f.filter(keep).length;
+    if(n===3)faces.push(...f.map(vertex));
+    if(n===2){
+     const j=f.findIndex(x=>!keep(x)),a=f[(j+1)%3],b=f[(j+2)%3];
+     rim.add(a);rim.add(b);edges.push([vertex(a),vertex(b)]);
+    }
+   }
+   if(rim.size!==18||edges.length!==18)throw Error('Unrecognized forearm mesh');
+   const center=V3();
+   for(const i of rim)center.add(surface.pts[i]);
+   center.divideScalar(rim.size);
+   const hub=vertices.length;vertices.push(center);
+   for(const [a,b] of edges)faces.push(a,b,hub);
+   const g=new THREE.BufferGeometry().setFromPoints(vertices);
+   g.setIndex(faces);g.computeVertexNormals();
+   const stump=new THREE.Mesh(g,pawMaterial);
+   return {key,center,stump,cut:worldSurface(stump)};
+  }
+  function path(src,name,target,start,points,width,depth,tip){
+   const to=bone(target);
+   if(!targets.has(to)){
+    if(!meshes.has(to))throw Error('Missing '+readable(to));
+    targets.set(to,worldSurface(meshes.get(to)));
+   }
+   const surface=targets.get(to),pts=points.map(mm);
+   const endSurface=tip?toeSurface(surface,mm(tip)):surface;
+   const origin=closestSurface(src.cut,src.center.clone().add(mm(start)));
+   const anchor=pts.pop(),end=closestSurface(endSurface,anchor);
+   if(end.distanceTo(anchor)>.003||origin.distanceTo(pts[0])>.020)throw Error('Unexpected forepaw landmarks');
+   const geometry=cctSweep([origin,...pts,end],width.map(x=>x*.001),depth.map(x=>x*.001),
+    {rings:points.length*10,sides:16,startSurface:src.cut,endSurface});
+   paths.push({key:'paw_'+name+'_'+side,name,from:src.key,to,origin,end,geometry,ring:16,stump:src.stump,toe:tip?endSurface.mesh:null,others:endSurface.others,component:endSurface.component});
+  }
+  const ecr=source('extensor-carpi-radialis'),edc=source('extensor-digitorum-communis'),fcu=source('flexor-carpi-ulnaris');
+  for(const [i,digit] of ['II','III'].entries()){
+   const s=i?1:-1;
+   path(ecr,'radial-extensor-MC-'+digit,'metacarpus',[s,0,0],[
+    [78+s,98,186.5],[75+s*1.3,88,184],[72+s*1.7,79,180.55],
+    [71+s*2.2,73,184.3],[71+s*2.7,69,185],[71+s*3,66,184]
+   ],[.94,1,1.12,1.43],[.63,.72,.67,.54]);
+  }
+  path(fcu,'ulnar-flexor-accessory-carpal','carpus',[0,0,0],[
+   [69.8,98,151.7],[70,88,150.9],[69.8,82.5,150.1],[69.5,79,150.5]
+  ],[2.75,1.85,1.55,1.95],[1.96,1.32,1.04,.88]);
+  // Four adjacent digital slips pass the dorsal wrist lateral to ECR.
+  // Fan out beyond the retinaculum. Digit I is the dewclaw.
+  const digits=[
+   ['II',[64,16,232],[[73,57,189.5],[67,42,196],[64,36,202],[63,33,214],[61,27,223],[60,23,226]]],
+   ['III',[67,6,232],[[76,57,188],[74,42,193],[73,27,201],[73,19,206],[71,13,215],[69,10,223],[66.9,7,229.3]]],
+   ['IV',[75,10,231],[[79,57,184.5],[78,42,191],[78,27,198],[78.5,19,205],[78,15.6,216],[76,13,224],[75,11,228]]],
+   ['V',[83.5,8.5,211.5],[[82,57,181],[82.5,42,183],[84,28,189],[85,21,194],[85.3,15,202],[84.7,11.5,206],[83.5,10,209]]]
+  ];
+  for(const [i,[id,tip,tail]] of digits.entries()){
+   const j=i-1.5;
+   path(edc,'common-digital-extensor-'+id,'phalanges-thoracic',[j*.50,0,-j*1.08],[
+    [84+j*1.3,99,186.6-j*.62],[82+j*1.75,89,184.6-j*1.05],
+    [80+j*2,79,178.65-j*1.55],[79+j*2.1,69,182.55-j*2.5],...tail
+   ],[.52,.76,.84,.75,.95],[.52,.49,.46,.49,.45],tip);
+  }
+  const toes=paths.filter(r=>r.toe);
+  if(new Set(toes.map(r=>r.component)).size!==4)throw Error('Ambiguous digital targets');
+  return paths;
+ }
+ const paws=new Map(),pawMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8,side:THREE.DoubleSide});
+ function buildPaws(){
+  if(paws.size||$('pawPreview').disabled)return;
+  const meshes=new Map();
+  for(const layer of ['skeletal','muscular'])for(const [key,[m]] of layers.get(layer).groups)meshes.set(key,m);
+  try{
+   const paths=['L','R'].flatMap(side=>pawPlan(meshes,side));
+   // Keep the source mesh available for the audit, comparison and fiber view.
+   for(const key of new Set(paths.map(p=>p.from))){
+    const m=meshes.get(key),branches=paths.filter(p=>p.from===key);
+    const cut=branches[0].stump.geometry,inverse=m.matrixWorld.clone().invert();
+    const xyz=[],faces=[],rgb=[];
+    for(const g of [cut,...branches.map(p=>p.geometry)]){
+     const first=xyz.length/3,color=new THREE.Color(g===cut?0xb13b2d:0xe6ab40);
+     xyz.push(...g.attributes.position.array);
+     for(const i of g.index.array)faces.push(first+i);
+     for(let i=0;i<g.attributes.position.count;i++)rgb.push(color.r,color.g,color.b);
+    }
+    const combined=new THREE.BufferGeometry();
+    combined.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    combined.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+    combined.setIndex(faces);combined.computeVertexNormals();combined.applyMatrix4(inverse);
+    m.userData.baseGeometry=m.geometry;
+    paws.set(key,{branches,combined,proximal:cut.clone().applyMatrix4(inverse)});
+   }
+  }catch(e){
+   paws.clear();$('pawPreview').checked=false;$('pawPreview').disabled=true;
+   $('pawStatus').textContent='Forepaw preview unavailable. '+e.message;
+  }
+ }
+ function displayPaws(){
+  for(const [key,paw] of paws){
+   const m=layers.get('muscular').groups.get(key)[0];
+   const preview=$('pawPreview').checked&&!sourceReviewActive();
+   m.geometry=preview?paw.combined:m.userData.baseGeometry;
+   if(preview&&m.material!==muscleHighlight)m.material=pawMaterial;
+  }
+ }
+ $('pawPreview').onchange=update;
  function cctPlan(rec){
   const {heel:h,lat,scale:L,r,anchors:a,tar,mt,digits}=rec,med=-lat;
   const gastroJoin=offset(h,0,L*.22,r*.65);
@@ -687,6 +834,7 @@ local({
   const full=displayIdentity(id,key),target=active==='muscular'?id==='muscular'&&(sourceReviewActive()?sourceReviewMatch(key):!hiddenMuscles.has(full)&&muscleMatchesFilter(key)):tabs[active].includes(category)&&enabled.has(category);if(target){if(!result.has(full))result.set(full,[]);result.get(full).push(...meshes);}}}return result;}
  function displayLabel(key){const k=key.substring(key.indexOf('|')+1);return /^dog_muscular_flexor-digitorum-superficialis-pelvic_[LR]$/.test(k)?'Superficial digital flexor ('+(k.endsWith('_L')?'left':'right')+')':label(k);}
  function update(){invalidateAtlas();const candidates=targetGroups(),iso=$('isolate').checked,context=$('context').checked;if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}for(const [id,layer] of layers){for(const [key,meshes] of layer.groups){const full=displayIdentity(id,key),target=candidates.has(full)&&(!sourceReviewActive()||id!=='muscular'||sourceReviewMatch(key));const boneContext=id==='skeletal'&&active!=='skeletal'&&context;for(const m of meshes){m.visible=!specimen&&((target&&(id==='muscular'?(sourceReviewActive()||muscleVisible(full,selected,iso,hiddenMuscles)):(!iso||!selected||full===selected)))||boneContext);m.material=target&&full===selected?muscleHighlight:(id==='muscular'?m.userData.originalMaterial:mats[id]);}}}
+ displayPaws();
  menu.value=selected;$('selected').textContent=specimen?'Original STL specimen — unregistered':selected?displayLabel(selected):names[active];$('hideMuscle').disabled=active!=='muscular'||!selected||!!specimen||busy;refreshMuscleManager();}
  function fillMenu(){const candidates=targetGroups();if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}menu.replaceChildren(new Option('All visible structures',''));for(const id of [...candidates.keys()].sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b))))menu.add(new Option(displayLabel(id),id));menu.disabled=candidates.size===0;menu.value=selected;}
  function drawCategories(){const panel=$('categories');panel.replaceChildren();for(const id of tabs[active]){const row=document.createElement('label'),input=document.createElement('input'),avail=availableCategory(id);input.type='checkbox';input.checked=avail&&enabled.has(id);input.disabled=!avail||busy;row.append(input,document.createTextNode(' '+categories[id]+(avail?'':' (not available yet)')));if(!avail)row.className='muted';input.onchange=()=>{if(input.checked)enabled.add(id);else enabled.delete(id);fillMenu();update();frame();};panel.append(row);}panel.hidden=active==='muscular';}
@@ -696,7 +844,7 @@ local({
  async function switchTab(id){$('sourceReview').checked=false;clearCctMarkers();$('cctPick').checked=false;clearMarkers();clearSpecimen();$('muscleTools').hidden=id!=='muscular';$('muscleTools').style.display=id==='muscular'?'block':'none';const ticket=++request;active=id;selected='';busy=true;$('isolate').checked=false;$('context').checked=id!=='skeletal';$('context').disabled=id==='skeletal';for(const b of document.querySelectorAll('[data-layer]')){const current=b.dataset.layer===id;b.classList.toggle('active',current);b.setAttribute('aria-pressed',String(current));}
   drawCategories();fillMenu();update();status.textContent='Loading '+names[id]+'…';const needed=id==='muscular'?['muscular']:tabs[id].filter(c=>c!=='bones'&&c!=='sesamoids'&&window.vetAvailable[c]);const errors=[];
   for(const part of needed){if(!window.vetAvailable[part])continue;try{await load(part);}catch(e){errors.push(part+': '+e.message);}}
-  if(ticket!==request)return;busy=false;if(id==='muscular'){applyCandidate();makeShoulders();makeCct(false);}drawCategories();fillMenu();update();frame();renderAudit();const count=targetGroups().size;
+  if(ticket!==request)return;busy=false;if(id==='muscular'){buildPaws();applyCandidate();makeShoulders();makeCct(false);}drawCategories();fillMenu();update();frame();renderAudit();const count=targetGroups().size;
   if(errors.length)status.textContent='Some geometry failed to load: '+errors.join('; ');
   else if(id==='muscular'){const a=layers.get('muscular')?.audit;status.textContent=count&&a?count+' muscle entries · '+a.before.toLocaleString()+' original vertices · shoulder candidates and experimental edits available.':'Muscle model unavailable; skeleton shown for reference.';}
   else if(id==='skeletal')status.textContent=count+' visible skeletal/joint mesh entries · Not yet validated. Some costal cartilage is merged with ribs; other unavailable tissues are disabled.';
@@ -1218,8 +1366,13 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  }
  // Review-only bridges. World coordinates are metres. The study guides identify
  // the bones and landmarks, not the precise footprints on this individual.
- const attachmentNames={flexors:'Elbow flexors',triceps:'Triceps',quadriceps:'Quadriceps and patellar ligament',heel:'Calcaneal attachments'};
+ const attachmentNames={paw:'Carpus and forepaw',flexors:'Elbow flexors',triceps:'Triceps',quadriceps:'Quadriceps and patellar ligament',heel:'Calcaneal attachments'};
  function attachmentPlan(meshes,region,side){
+  if(region==='paw'){
+   const paths=[...paws.values()].flatMap(p=>p.branches).filter(r=>r.key.endsWith('_'+side));
+   if(paths.length!==7||paths.some(r=>!meshes.has(r.from)||!meshes.has(r.to)))throw Error('Incomplete forepaw model');
+   return paths.map(r=>({...r,geometry:r.geometry.clone()}));
+  }
   const routes=[],surfaces=new Map(),med=side==='L'?1:-1;
   const bone=name=>'dog_skeletal_'+name+'_'+side,muscle=name=>'dog_muscular_'+name+'_'+side;
   function surface(key){
@@ -1306,8 +1459,8 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
     const trunk=routes.find(r=>!r.from&&!r.existing);
     for(const r of routes){
      const g=parts.get(r.key),p=g.attributes.position,tri=new THREE.Triangle(),v=V3();
-     function rimGap(key,start){
-      const tree=geom.get(key).boundsTree;
+     function rimGap(surface,start){
+      const tree=surface.boundsTree;
       let worst=0;
       for(let i=start;i<start+r.ring;i++){
        const mm=tree.closestPointToPoint(v.fromBufferAttribute(p,i)).distance;
@@ -1330,9 +1483,18 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
      shaft.boundsTree=new BVH(shaft);
      const crossings=[];
      for(const [key,b] of geom)if(key.startsWith('dog_skeletal_')&&contact(shaft,b))crossings.push(key);
+     if(r.stump)for(const [key,b] of parts)if(key!==r.key&&contact(shaft,b))crossings.push(key);
      shaft.dispose();
      if(crossings.length)flags.push('Shaft crosses '+crossings.map(readable).join(', '));
-     const startMm=r.from?rimGap(r.from,0):null,endMm=r.to?rimGap(r.to,p.count-r.ring):null;
+     const proximal=r.stump?auditGeometry(r.stump,BVH):geom.get(r.from);
+     const distal=r.toe?auditGeometry(r.toe,BVH):geom.get(r.to);
+     const startMm=r.from?rimGap(proximal,0):null,endMm=r.to?rimGap(distal,p.count-r.ring):null;
+     if(r.toe){
+      const others=auditGeometry(r.others,BVH);
+      if(contact(g,others))flags.push('Contact with a different phalanx');
+      others.dispose();distal.dispose();
+     }
+     if(r.stump)proximal.dispose();
      const junctionMm=r.to?null:gap(g,parts.get(trunk.key));
      if(startMm>.05||endMm>.05||junctionMm>.05)flags.push('Connection gap over 0.05 mm');
      rows[r.key]={status:'Unconfirmed',existing:!!r.existing,manual:!!r.manual,from:r.from||null,
@@ -1348,7 +1510,8 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
   const geom=new Map(),rows={},missing=expectedKeys().filter(k=>!meshes.has(k));
   for(const [key,m] of meshes){
    m.updateWorldMatrix(true,false);
-   geom.set(key,auditGeometry(m,BVH));
+   const original=m.userData.source;
+   geom.set(key,auditGeometry(original?{geometry:original,matrixWorld:m.matrixWorld}:m,BVH));
    rows[key]={status:'Unconfirmed',source:key.includes('_candidate')?'Generated':'Vet Atlas',
     reference:chapters[description(key)?.chapter],targets:[],intersections:[],flags:[]};
   }
@@ -1666,6 +1829,12 @@ function prepareSurface(mesh,bone,tendon){
    const [region,side]=attachments.value.split('_');
    const size=Math.max(slip.value ? .022 : .040,box.getSize(V3()).length()*1.32);
    focus(box.getCenter(V3()),size,region==='flexors'?(side==='L'?'R':'L'):side);
+   if(region==='paw'){
+    const dist=camera.position.distanceTo(orbit.target)*.78;
+    const palmar=slip.value.includes('ulnar-flexor');
+    camera.position.set(side==='L'?-.28:.28,.48,palmar?1:-1).setLength(dist).add(orbit.target);
+    orbit.update();
+   }
    if(region==='triceps'||region==='heel'){
     const dist=camera.position.distanceTo(orbit.target);
     camera.position.set(side==='L'?-.6:.6,.3,1).setLength(dist).add(orbit.target);
@@ -1675,6 +1844,7 @@ function prepareSurface(mesh,bone,tendon){
   function drawAttachments(){
    const context=new Set(),selected=routes.find(r=>r.key===slip.value);
    const show=$('showLinks').checked,[region,side]=attachments.value.split('_');
+   if(region==='paw')for(const bone of ['radius','ulna'])context.add('dog_skeletal_'+bone+'_'+side);
    if(region==='quadriceps')context.add('dog_skeletal_femur_'+side);
    if(region==='heel')context.add('dog_muscular_'+cctPrefix+wrap+'_candidate_'+side);
    for(const r of routes){
@@ -1697,9 +1867,11 @@ function prepareSurface(mesh,bone,tendon){
     mat.opacity=cap ? .32 : link ? 1 : bone ? .62 : .26;
     mat.transparent=mat.opacity<1;mat.depthWrite=!mat.transparent;
    }
+   $('focusFoot').disabled=!selected?.to;
    const name=selected?label(selected.name):attachments.selectedOptions[0].text;
    $('labCaption').textContent=name+(show?' · Estimated':' · Original surfaces');
    const targets={
+    paw:'Metacarpals II and III, digits II–V and the accessory carpal region. Individual bones are grouped in this atlas',
     flexors:'Radial and ulnar tuberosities',
     triceps:'Three modeled heads to the olecranon',
     quadriceps:'Patella and tibial tuberosity',
@@ -1733,6 +1905,13 @@ function prepareSurface(mesh,bone,tendon){
     $('attachmentPanel').hidden=false;$('showLinks').checked=true;
     selectSlip();
    }catch(e){clearAttachments();drawAtlas();fit();$('labCaption').textContent='Attachments unavailable. '+e.message;}
+  };
+  $('focusFoot').onclick=()=>{
+   const r=routes.find(r=>r.key===slip.value);
+   if(!r?.to)return;
+   const dir=camera.position.clone().sub(orbit.target).normalize();
+   orbit.target.copy(r.end);camera.position.copy(r.end).addScaledVector(dir,.05/Math.min(1,camera.aspect));
+   orbit.update();mark();
   };
   slip.onchange=selectSlip;
   $('showLinks').onchange=drawAtlas;
@@ -1793,10 +1972,15 @@ function prepareSurface(mesh,bone,tendon){
    const targets=new Set(targetsFor(id).map(x=>x[1]));
    for(const [key,m] of meshes){
     const bone=key.startsWith('dog_skeletal_'),selected=key===id,mat=m.material;
+    const paw=paws.get(key),estimate=paw&&$('pawPreview').checked&&(dissect||mode==='Study');
+    if(paw){
+     const trim=attachments.value==='paw_'+key.slice(-1)&&$('showLinks').checked;
+     m.geometry=trim?paw.proximal:estimate?paw.combined:m.userData.source;
+    }
     m.visible=dissect?!hidden.has(key)&&(bone||(description(key)?.depth||1)>=+$('labPeel').value):
      selected||(mode==='Review'&&targets.has(key));
     if(!m.visible)continue;
-    const color=!!m.userData.fiber&&mode==='Fibers';
+    const color=!!m.userData.fiber&&mode==='Fibers'||!!estimate&&!(dissect&&selected);
     if(mat.vertexColors!==color){mat.vertexColors=color;mat.needsUpdate=true;}
     mat.color.setHex(color?0xffffff:dissect&&selected?0x008984:bone?0xdac9ac:isCctCandidate(key)?0xe9c88b:0xb13b2d);
     mat.opacity=dissect?(bone?1:+$('labAlpha').value/100):selected?1:.35;
@@ -1814,6 +1998,7 @@ function prepareSurface(mesh,bone,tendon){
    $('labUndo').disabled=!hidden.size;$('labHide').disabled=!selectedMesh.visible;
    $('askQuiz').disabled=!card;
    if(!card&&mode==='Study')$('labSource').textContent+=' · Choose a soft tissue for study questions.';
+   if(paws.has(id)&&selectedMesh.geometry===paws.get(id).combined)$('labSource').textContent='Estimated forepaw tendons · Unconfirmed';
    if(routes.length)drawAttachments();
    showGuide(card);showReport();mark();
   }
@@ -1886,10 +2071,16 @@ function prepareSurface(mesh,bone,tendon){
     if(!pick.value)pick.selectedIndex=0;
     drawAtlas();
    }
-   $('labFrame').disabled=false;fit();
+   $('labFrame').disabled=false;fit();reviewPaw(pick.value);
   }
   for(const b of modal.querySelectorAll('[data-mode]'))b.onclick=()=>change(b.dataset.mode);
-  pick.onchange=()=>{clearAttachments();drawAtlas();if(mode!=='Dissect')fit();};
+  function reviewPaw(key){
+   if(mode!=='Review'||!paws.has(key)||!$('pawPreview').checked)return;
+   attachments.value='paw_'+key.slice(-1);attachments.onchange();
+   if(!routes.length)return;
+   slip.value=routes.find(r=>r.from===key).key;selectSlip();
+  }
+  pick.onchange=()=>{clearAttachments();drawAtlas();if(mode!=='Dissect')fit();reviewPaw(pick.value);};
   $('labZoom').onclick=()=>{const box=new THREE.Box3().setFromObject(meshes.get(pick.value),true);focus(box.getCenter(V3()),box.getSize(V3()).length(),pick.value.slice(-1));};
   $('labHide').onclick=()=>{hidden.add(pick.value);drawAtlas();};
   $('labUndo').onclick=()=>{pick.value=[...hidden].pop();hidden.delete(pick.value);drawAtlas();};
@@ -1916,12 +2107,13 @@ function prepareSurface(mesh,bone,tendon){
   $('labClose').onclick=()=>modal.close();
   modal.onclose=()=>{clearAttachments();clearPhotos();pause();canvas.setAnimationLoop(null);scanId++;};
   function open(){
-   for(const m of meshes.values()){m.geometry.dispose();m.material.dispose();}
+   for(const m of meshes.values()){(m.userData.source||m.geometry).dispose();m.material.dispose();}
    meshes.clear();atlas.clear();bounds.makeEmpty();hidden.clear();report=null;
    $('saveScan').disabled=true;$('scan').disabled=false;$('scanState').textContent='Check contacts, continuity and symmetry.';
    for(const id of ['muscular','skeletal'])for(const [key,list] of layers.get(id).groups){
     if(list.length!==1)throw Error('Ambiguous surface '+key);
     const m=prepareSurface(list[0],id==='skeletal',isCctCandidate(key));
+    if(paws.has(key))m.userData.source=m.geometry;
     m.name=key;meshes.set(key,m);atlas.add(m);bounds.expandByObject(m,true);
    }
    $('labPeel').value='1';$('labPlane').value='';$('labAlpha').value=100;
@@ -1943,7 +2135,7 @@ function prepareSurface(mesh,bone,tendon){
   $('openLab').disabled=true;
   try{
    await Promise.all([load('skeletal'),load('muscular')]);
-   makeShoulders();makeCct(false);renderAudit();
+   buildPaws();makeShoulders();makeCct(false);renderAudit();
    lab??=setupLab();lab.open();
   }catch(e){status.textContent='Lab unavailable. '+e.message;}
   finally{$('openLab').disabled=false;}
@@ -2022,6 +2214,7 @@ function prepareSurface(mesh,bone,tendon){
 <select id="attachments"><option value="">Original surfaces</option></select>
 <div id="attachmentPanel" hidden>
 <label for="slip">Highlight a path</label><select id="slip"></select>
+<button id="focusFoot" disabled>Zoom to insertion</button>
 <label><input type="checkbox" id="showLinks" checked> Show estimated paths</label>
 <p id="attachmentDetail"></p>
 <small>Contact is built into the preview. The exact footprints still need specimen review.</small>
@@ -2127,6 +2320,8 @@ function prepareSurface(mesh,bone,tendon){
         tags$option(value='forelimb','Major thoracic limb muscles'),tags$option(value='shoulder','Shoulder & extrinsic'),tags$option(value='arm','Brachium'),tags$option(value='forearm','Antebrachium')),
         tags$label(tags$input(id='candidate',type='checkbox'),' Preview experimental tendon shape'),tags$button(type='button',id='hideMuscle','Hide selected muscle'),tags$button(type='button',id='restoreMuscles','Restore muscles')),
       tags$p(id='editNote',class='muted'),
+      tags$div(class='tools',tags$label(tags$input(id='pawPreview',type='checkbox',checked=NA),' Estimated carpus and forepaw tendons'),
+        tags$span(id='pawStatus',class='muted','Inspect both sides in Anatomy lab → Review → Tendon attachments.')),
       tags$details(open=NA,tags$summary('Hindlimb source anatomy review'),
         tags$p('Diagnostic view only: displays untouched source meshes with reconstructed overlays and experimental deformation excluded. Source names are not anatomical validation. Normal muscle grouping is unchanged.'),
         tags$div(class='tools',tags$label(tags$input(id='sourceReview',type='checkbox'),' Inspect original source muscles'),

@@ -27,10 +27,10 @@ def check_attachments(report):
     scan = report['attachments']
     assert not scan['errors'], scan['errors']
     paths = scan['rows']
-    assert len(paths) == 40
+    assert len(paths) == 54
     assert sum(r['existing'] for r in paths.values()) == 12
-    assert sum(r['startMm'] is not None for r in paths.values()) == 24
-    assert sum(r['endMm'] is not None for r in paths.values()) == 26
+    assert sum(r['startMm'] is not None for r in paths.values()) == 38
+    assert sum(r['endMm'] is not None for r in paths.values()) == 40
     assert sum(r['junctionMm'] is not None for r in paths.values()) == 14
     for key, row in paths.items():
         assert row['status'] == 'Unconfirmed' and not row['manual']
@@ -42,6 +42,20 @@ def check_attachments(report):
             if row[field] is not None:
                 assert 0 <= row[field] <= .05, (key, field)
     for side in 'LR':
+        paw = {
+            'radial-extensor-MC-II': ('extensor-carpi-radialis', 'metacarpus'),
+            'radial-extensor-MC-III': ('extensor-carpi-radialis', 'metacarpus'),
+            'ulnar-flexor-accessory-carpal': ('flexor-carpi-ulnaris', 'carpus'),
+            **{f'common-digital-extensor-{n}': ('extensor-digitorum-communis', 'phalanges-thoracic')
+               for n in ['II', 'III', 'IV', 'V']},
+        }
+        for name, (muscle, bone) in paw.items():
+            row = paths[f'paw_{name}_{side}']
+            assert row['from'] == f'dog_muscular_{muscle}_{side}'
+            assert row['to'] == f'dog_skeletal_{bone}_{side}'
+            assert row['startMm'] is not None and row['endMm'] is not None
+        a, b = [paths[f'paw_radial-extensor-MC-{n}_{side}']['landmarkMm'] for n in ['II', 'III']]
+        assert abs(a[0]) + 3 < abs(b[0]) and all(63 < p[1] < 70 for p in [a, b])
         for muscle in ['biceps-brachii', 'brachialis']:
             for branch, bone in [('radial', 'radius'), ('ulnar', 'ulna')]:
                 r = paths[f'flexors_{muscle}-{branch}_{side}']
@@ -144,6 +158,8 @@ if __name__ == '__main__':
             assert len(report['rows']) == 256 and not report['missing']
             print(page.inner_text('#scanState'))
             check_attachments(report)
+            fault = page.evaluate('window.testWrongToe()')
+            (out / 'wrong-toe.json').write_text(json.dumps(fault, indent=2))
             page.select_option('#attachments', 'flexors_L')
             expect(page.locator('#labReport')).to_contain_text('Biceps brachii ulnar')
             page.select_option('#slip', 'flexors_brachialis-ulnar_L')

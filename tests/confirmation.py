@@ -13,9 +13,9 @@ def inventory(folder):
     movement = trials['movementSurfaces']
     paths = scan['attachments']
     existing = {k for k, v in paths['rows'].items() if v['existing']}
-    if (paths['errors'] or len(paths['rows']) != 40 or len(existing) != 12 or
+    if (paths['errors'] or len(paths['rows']) != 54 or len(existing) != 12 or
             not existing.issubset(atlas) or any(v['manual'] for v in paths['rows'].values())):
-        raise ValueError('Expected all 40 paths with the default landmarks.')
+        raise ValueError('Expected all 54 paths with the default landmarks.')
     if (scan['missing'] or len(atlas) != 256 or len(set(movement)) != 425 or
             len(movement) != 425 or sum(k.startswith('dog_muscular_') for k in atlas) != 141):
         raise ValueError('Inventory changed. Review the denominator before continuing.')

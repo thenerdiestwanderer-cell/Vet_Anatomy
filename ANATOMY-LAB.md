@@ -16,10 +16,13 @@ The study cards are provisional. Compare the dog-specific sections in the [NC St
 
 ## Inspect the tendon attachments
 
-In **Review**, choose a region and side under **Tendon attachments**. Choose an individual path to highlight it in teal. Toggle **Show estimated paths** to compare with the source at the same camera angle. Switch back to **Original surfaces** or select a structure to leave the preview. These estimates apply to the rest pose. They leave the original meshes, fiber fields and independent movement rig intact.
+In **Muscles**, **Estimated carpus and forepaw tendons** starts on. It also controls the forepaw estimates in Dissect and Study. Turn it off to see the original distal strands. Fibers, the source scan and model comparison retain the original meshes. Move uses its own rig.
+
+In **Review**, choose a region and side under **Tendon attachments**. Choose an individual path to highlight it in teal. **Zoom to insertion** centers the camera on its estimated bony attachment. **Fit view** restores the path view. Toggle **Show estimated paths** to compare with the source at the same camera angle. Switch back to **Original surfaces** or select a structure to leave the preview. These estimates apply to the rest pose. They leave the original meshes, fiber fields and independent movement rig intact.
 
 | Region | Proposed connections per side | What needs review |
 | --- | --- | --- |
+| Carpus and forepaw | Extensor carpi radialis to dorsal metacarpal bases II and III, common digital extensor to digits II–V, flexor carpi ulnaris to the accessory carpal region | Individual footprints, retinacular course and digit identity. Digit I is excluded |
 | Elbow flexors | Biceps brachii and brachialis each have radial and ulnar branches | Tuberosity locations, relative sizes and course of the brachialis between biceps slips |
 | Triceps | Three modeled heads converge into a common tendon at the olecranon | Head contributions and footprint. There is no separate accessory surface |
 | Stifle | Four heads join the quadriceps tendon at the patellar base. The patellar ligament runs from the apex to the tibial tuberosity | Footprint shape, tendon width and patellar tracking |
@@ -27,7 +30,11 @@ In **Review**, choose a region and side under **Tendon attachments**. Choose an 
 
 The [Vet Atlas generator](https://github.com/Ketbome/vet-atlas/blob/bdd9439cb8384e54a0644916c8dcb2d1fb11dedb/scripts/build-dog-muscular.ts#L1056-L1135) models the elbow flexors toward the radius. MusculoskeletalDog groups the forearm bones for the simulated endpoints. The [NC State thoracic limb guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__/) describes the canine radial and ulnar insertions and the common triceps tendon. Its [pelvic limb guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-4-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/) describes the patellar chain. These sources inform the proposed connections. Mesh proportions, local surface extrema and nearest triangle projections estimate the coordinates. The scan cannot determine whether those coordinates match a specimen.
 
-**Check atlas** preserves the source findings and adds an `attachments` section to the report. It checks 28 new segments and 12 existing heel paths. For the 50 fitted ends it records the largest vertex distance on each rim in millimetres. For the 14 head-to-trunk joins it measures nearest surface separation. The app flags gaps over 0.05 mm, zero-area faces and intersections between skeletal triangles and the shaft. Shaft checks exclude caps and faces touching the terminal rings. Contact is built into the geometry, and these checks cannot rule out containment, near-end clipping or soft tissue overlap.
+The [source forearm generator](https://github.com/Ketbome/vet-atlas/blob/bdd9439cb8384e54a0644916c8dcb2d1fb11dedb/scripts/build-dog-muscular.ts#L1137-L1220) supplies a single distal tube for each of the three modeled antebrachial muscles. The preview keeps the proximal portions, closes the last complete section above the wrist and fits seven new paths per side to the rest mesh. The [NC State canine dissection guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__-2/) informs the branch pattern. Wrist and metacarpal targets are estimates on grouped surfaces. The guide points are specific to this atlas. The app disables this preview if its source topology or landmarks are incompatible. The atlas still lacks forepaw digital flexor muscles and the lateral digital extensor.
+
+Each digital branch uses a separate connected piece of the phalanges mesh, traced from a distal tip. The scan checks the entire terminal rim against that piece and tests for contact with other phalanges. It also tests forepaw shafts against each other. Distinct pieces and a close geometric fit do not confirm clinical digit identity or the exact extensor process.
+
+**Check atlas** preserves the source findings and adds an `attachments` section to the report. It checks 42 new segments and 12 existing heel paths. For the 78 fitted ends it records the largest vertex distance on each rim in millimetres. For the 14 head-to-trunk joins it measures nearest surface separation. The app flags gaps over 0.05 mm, zero-area faces and intersections between skeletal triangles and the shaft. Shaft checks exclude caps and faces touching the terminal rings. Contact is built into the geometry, and these checks cannot rule out containment, near-end clipping or soft tissue overlap.
 
 ## Interpreting geometry checks
 
@@ -41,16 +48,16 @@ New atlas downloads use [Vet Atlas bdd9439](https://github.com/Ketbome/vet-atlas
 
 ## Release procedure
 
-Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 446 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
+Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 466 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
 
 ```sh
 python tests/integration.py
-python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 2794200979
+python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 1533938955
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result
 ```
 
-The integration test drives the visible controls without injecting code. It cycles through all eight attachment views, switches between source and estimate, and checks cleanup on entering Move. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
+The integration test drives the visible controls without injecting code. It cycles through all ten attachment views, switches between source and estimate, and checks cleanup on entering Move. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
 
 Choose one fresh random 32-bit seed before a future release run, save it and use it to reproduce failures. The example seed reproduces this preview. Use a new output directory. The browser suite injects assertions into a local response. The app itself exposes no test interface.
 
@@ -60,7 +67,7 @@ Require a one-sided exact binomial lower bound of at least 96% **in each family*
 
 ### Independent anatomy requirement
 
-The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 27 of the 28 new attachment segments and 408 of the 425 movement surfaces. The new preview has a separate 96% requirement so its small size cannot mask a lack of review. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
+The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 41 of the 42 new attachment segments and 408 of the 425 movement surfaces. The new preview has a separate 96% requirement so its small size cannot mask a lack of review. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
 
 For each confirmed row, record an independent specimen or dissection reference with a stable locator, the specific landmarks checked on this geometry, reviewer and date. Review identity, side, shape, and applicable attachments and course. Resolve flags and disagreements. Set `independent` to `yes` and `decision` to `confirmed` only after that assessment. The script checks record completeness and counts. A reviewer must establish that the evidence is genuinely independent and adequate. Study text, simulation agreement, solver outputs and repeated views cannot establish this on their own. Keep the pull request in draft while either requirement is unmet.
 
@@ -80,10 +87,18 @@ A clean cache start downloaded both GLBs, the movement archive and the greyhound
 
 The rerun used seed 1550035501. Each family again passed 300/300. The maximum sampled vertex error against MuJoCo was below 0.000244 mm. The exported rest geometry report matched the previous report byte for byte. The independent confirmation requirement remains unmet.
 
-## Tendon attachment results
+## Tendon attachment results before the forepaw correction
 
 At seed 2794200979 all five software families passed 300/300. The one-sided simultaneous lower bound was 98.48% per family. The regression runs passed 44,600 renders (100 per surface), 25,400 path evaluations and 1,119 interaction scenarios. Comparison and cross-view integration passed.
 
 The 40 attachment paths had no flagged shaft crossings or gaps. Across 896 rim vertices the maximum distance to a fitted surface was less than 0.001 mm. All 14 head-to-trunk joins had contact to the reported precision. In a separate browser test, displacing one rim vertex and forcing a shaft through the tarsus produced both expected warnings. Removing the right radius from the test also raised a missing-landmark error.
 
 The 39 original entries with flags remain visible for comparison. No independent confirmations were available for the atlas, movement model or 28 new segments. Keep the preview in draft.
+
+## Carpus and forepaw results
+
+With seed 1533938955 the five software families passed 300/300 each, with a simultaneous lower bound of 98.48% per family. All 46,600 surface renders, 25,400 movement path evaluations, 1,119 interaction cases, comparison checks and cross-view integration passed. Each of the 14 new paths and six updated forearm previews was rendered from 100 directions.
+
+The scan flagged none of the 54 candidate paths. All 448 sampled forepaw rim vertices were within 0.001 mm of their fitted surfaces. In a separate negative test, routing digit V to digit IV produced a group distance below 0.001 mm but a distance of 18.7 mm from the assigned component. The new check reported the wrong phalanx. All 256 original atlas records matched the preceding scan, including 39 flagged entries.
+
+Independent confirmations remain at zero for all three inventories. Keep the pull request in draft.
