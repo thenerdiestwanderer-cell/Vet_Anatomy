@@ -1,4 +1,4 @@
-# Vet Anatomy Lab V0.10.3 | hindlimb source anatomy review (R 4.0+)
+# Vet Anatomy Lab V0.11 | model comparison prototype (R 4.0+)
 # For private, noncommercial evaluation only; model licensing is mixed.
 if (!requireNamespace('shiny', quietly=TRUE)) install.packages('shiny', repos='https://cloud.r-project.org')
 if (!requireNamespace('shiny', quietly=TRUE)) stop('Shiny is required.')
@@ -28,6 +28,65 @@ local({
   available <- c(muscular=muscle_ok, setNames(vapply(file.path(folder,paste0(optional,'.glb')),valid,logical(1)),optional))
   if ('vet_osteology_model' %in% names(shiny::resourcePaths())) shiny::removeResourcePath('vet_osteology_model')
   shiny::addResourcePath('vet_osteology_model', folder)
+  # Serve a complete, versioned module set locally on subsequent runs.
+  cache_modules <- function() {
+    files <- c('build/three.module.js', paste0('examples/jsm/', c(
+      'controls/OrbitControls.js', 'loaders/GLTFLoader.js', 'loaders/STLLoader.js',
+      'libs/meshopt_decoder.module.js', 'libs/fflate.module.js', 'utils/BufferGeometryUtils.js')))
+    base <- 'https://cdn.jsdelivr.net/npm/three@0.170.0/'
+    prefix <- 'three-0.170.0/'
+    for (file in files) {
+      dest <- file.path(folder, paste0(prefix, file))
+      if (file.exists(dest) && file.size(dest) > 0) next
+      dir.create(dirname(dest), recursive=TRUE, showWarnings=FALSE)
+      tmp <- tempfile(tmpdir=dirname(dest))
+      on.exit(unlink(tmp), add=TRUE)
+      if (download.file(paste0(base, file), tmp, mode='wb', quiet=TRUE) != 0L ||
+          !file.rename(tmp, dest)) stop('Could not save ', file)
+    }
+    paste0('./vet_osteology_model/', prefix)
+  }
+  modules <- tryCatch(cache_modules(), error=function(e) 'https://cdn.jsdelivr.net/npm/three@0.170.0/')
+  # Fetch comparison assets only on request. Keep the original atlas cache intact.
+  revision <- '2e87897e78cc99ecfcab930869a5b68c0fb1605a'
+  sources <- list(
+    dog=list(url=paste0('https://codeload.github.com/vittorione94/MusculoskeletalDog/zip/', revision),
+             file=paste0('dog-', revision, '.zip')),
+    specimen=list(url='https://ndownloader.figshare.com/files/13368233', file='greyhound-13368233.zip')
+  )
+  specimen_files <- c('LateraLGastroc.stl','MedialGastroc.stl','FlexorDigitorumSuperficialis 8_001.stl')
+  comparison_files <- function(id) {
+    src <- sources[[id]]
+    path <- file.path(folder, src$file)
+    entries <- if (id == 'dog') paste0('MusculoskeletalDog-', revision, '/musculoskeletal_dog/models/dog_muscles_Millard.xml') else
+      paste0('Mimics models/MuscleModels/', specimen_files)
+    valid_archive <- function(f) file.exists(f) && tryCatch(
+      all(entries %in% unzip(f, list=TRUE)$Name), error=function(e) FALSE)
+    if (!valid_archive(path)) {
+      tmp <- tempfile(tmpdir=folder, fileext='.zip')
+      on.exit(unlink(tmp), add=TRUE)
+      old <- options(timeout=max(600, getOption('timeout')))
+      on.exit(options(old), add=TRUE)
+      if (download.file(src$url, tmp, mode='wb', quiet=TRUE) != 0L || !valid_archive(tmp) ||
+          !file.copy(tmp, path, overwrite=TRUE)) stop('Could not cache the source archive.')
+    }
+    if (id == 'dog') return(src$file)
+    index <- unzip(path, list=TRUE)
+    expected <- index$Length[match(entries, index$Name)]
+    if (!isTRUE(all(file.size(file.path(folder, specimen_files)) == expected)))
+      unzip(path, files=entries, exdir=folder, junkpaths=TRUE, overwrite=TRUE)
+    if (!isTRUE(all(file.size(file.path(folder, specimen_files)) == expected))) stop('Missing greyhound meshes.')
+    specimen_files
+  }
+  server <- function(input, output, session) {
+    observeEvent(input$comparisonSource, {
+      id <- input$comparisonSource
+      req(id %in% names(sources))
+      reply <- tryCatch(list(files=as.list(comparison_files(id))),
+                        error=function(e) list(error=conditionMessage(e)))
+      session$sendCustomMessage('comparisonFiles', c(list(id=id), reply))
+    })
+  }
   flags <- paste0('window.vetAvailable={',paste(sprintf('"%s":%s',names(available),ifelse(available,'true','false')),collapse=','),'};')
   js <- r"---(
 (async()=>{
@@ -45,7 +104,7 @@ local({
  scene.add(new THREE.HemisphereLight(0xffffff,0x687583,2.1));
  for(const p of [[-2,3,2],[2,2,-3]]){const l=new THREE.DirectionalLight(0xffffff,2);l.position.set(...p);scene.add(l);}
  const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(w&&h){renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}};
- new ResizeObserver(resize).observe(host);resize();renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera);});
+ new ResizeObserver(resize).observe(host);resize();renderer.setAnimationLoop(()=>{if($('compareDialog').open)return;controls.update();renderer.render(scene,camera);});
  const names={skeletal:'Skeletal & Joint Anatomy',muscular:'Musculature'};
  const categories={bones:'Bones',sesamoids:'Sesamoid bones',cartilage:'Cartilage',menisci:'Menisci',ligaments:'Ligaments',joint_capsules:'Joint capsules',intervertebral_discs:'Intervertebral discs'};
  const tabs={skeletal:['bones','sesamoids','cartilage','menisci','ligaments','joint_capsules','intervertebral_discs'],muscular:[]};
@@ -641,6 +700,251 @@ local({
  const ray=new THREE.Raycaster(),p=new THREE.Vector2();let start;
  renderer.domElement.addEventListener('pointerdown',e=>start=[e.clientX,e.clientY]);renderer.domElement.addEventListener('pointerup',e=>{if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;const b=renderer.domElement.getBoundingClientRect();p.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(p,camera);if(sourceReviewActive()||cctPick(ray)||shoulderPick(ray))return;const hit=ray.intersectObjects([...targetGroups().values()].flat().filter(m=>m.visible),false)[0];if(hit){selected=displayIdentity(hit.object.userData.layer,hit.object.userData.key.slice(hit.object.userData.key.indexOf('|')+1));update();}});
  await load('skeletal');await switchTab('skeletal');
+ // Compare static source surfaces in separate scenes. Never reparent or edit atlas meshes.
+ const dialog=$('compareDialog'),plot=$('comparePlot'),part=$('comparePart'),side=$('compareSide');
+ const choices={
+  body:['Whole body'],bones:['Skeleton'],muscles:['Muscles'],
+  calf:['Gastrocnemius + superficial digital flexor'],
+  gastroc:['Gastrocnemius'],flexor:['Superficial digital flexor'],
+  tibialis:['Cranial tibial','tibialis-cranialis','tibialis_cranialis'],
+  biceps:['Biceps femoris','biceps-femoris','biceps_femoris'],
+  semi:['Semitendinosus','semitendinosus','semitendinosus'],
+  supra:['Supraspinatus','supraspinatus','supraspinatus'],
+  infra:['Infraspinatus','infraspinatus','infraspinatus'],
+  masseter:['Masseter','masseter','masseter']
+ };
+ for(const [key,[title]] of Object.entries(choices))part.add(new Option(title,key));
+ const pending=new Map();
+ Shiny.addCustomMessageHandler('comparisonFiles',({id,files,error})=>{
+  const job=pending.get(id);
+  if(!job)return;
+  pending.delete(id);
+  if(error)job.reject(Error(error));
+  else job.resolve(files.map(name=>'vet_osteology_model/'+encodeURIComponent(name)));
+ });
+ function requestFiles(id){
+  return new Promise((resolve,reject)=>{
+   pending.set(id,{resolve,reject});
+   Shiny.setInputValue('comparisonSource',id,{priority:'event'});
+  });
+ }
+ // MuJoCo SKN stores rest positions, optional UVs, triangle indices, then weights.
+ function restSkin(bytes){
+  const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const n=data.getInt32(0,true),uv=data.getInt32(4,true),faces=data.getInt32(8,true);
+  const offset=16+12*n+8*uv;
+  if(n<=0||faces<=0||uv<0||offset+12*faces>bytes.length)throw Error('Invalid SKN geometry');
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(bytes.slice(16,16+12*n).buffer),3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(bytes.slice(offset,offset+12*faces).buffer),1));
+  g.computeVertexNormals();
+  return g;
+ }
+ const stl=new STLLoader();
+ async function getDog(){
+  const {unzipSync,strFromU8}=await import('three/addons/libs/fflate.module.js');
+  const [url]=await requestFiles('dog');
+  const res=await fetch(url);
+  if(!res.ok)throw Error('Model archive unavailable');
+  const zip=unzipSync(new Uint8Array(await res.arrayBuffer()),{filter:f=>/\.(skn|stl|xml)$/.test(f.name)});
+  const model=Object.keys(zip).find(f=>f.endsWith('/models/dog_muscles_Millard.xml'));
+  if(!model)throw Error('Model definition missing');
+  const doc=new DOMParser().parseFromString(strFromU8(zip[model]),'application/xml');
+  const dog={bones:new Map(),muscles:new Map()};
+  for(const node of doc.querySelectorAll('asset mesh[file], skin[material="muscle"]')){
+   const bone=node.tagName==='mesh',key=node.getAttribute('name');
+   const bytes=zip[model.split('/models/')[0]+'/'+node.getAttribute('file').slice(3)];
+   if(!bytes)throw Error('Missing surface '+key);
+   const g=bone?stl.parse(bytes.slice().buffer):restSkin(bytes);
+   // MuJoCo +X cranial, +Y left, +Z up. Atlas -Z cranial, -X left, +Y up.
+   g.applyMatrix4(new THREE.Matrix4().set(0,-1,0,0, 0,0,1,0, -1,0,0,0, 0,0,0,1));
+   (bone?dog.bones:dog.muscles).set(key,g);
+  }
+  if(dog.bones.size!==163||dog.muscles.size!==262)throw Error('Unexpected model inventory');
+  return dog;
+ }
+ async function getSpecimen(){
+  const files=await requestFiles('specimen');
+  return Promise.all(files.map(async url=>{
+   const g=await stl.loadAsync(url);
+   // Original left limb STL axes are lateral, caudal, proximal (millimetres).
+   g.applyMatrix4(new THREE.Matrix4().set(-1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,0,1));
+   g.scale(.001,.001,.001);
+   return g;
+  }));
+ }
+ const boardSize=new THREE.Vector2();
+ let dog,greyhound,board,orbit,lens,panes=[],waiting=false;
+ const paint=[0xdfd2b8,0xb64e41,0xe68d4c,0x117f86].map(color=>
+  new THREE.MeshStandardMaterial({color,roughness:.75,side:THREE.DoubleSide}));
+ function drawComparison(){
+  if(!dialog.open||!panes.length)return;
+  const w=plot.clientWidth,h=plot.clientHeight;
+  if(!w||!h)return;
+  if(boardSize.x!==w||boardSize.y!==h){board.setSize(w,h,false);boardSize.set(w,h);}
+  const width=w/panes.length,aspect=width/h;
+  lens.left=-aspect;lens.right=aspect;lens.updateProjectionMatrix();
+  // Project each source box into the current camera plane to avoid cropping on rotation.
+  const extents=panes.map(pane=>{
+   const box=pane.bounds.clone().applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(lens.quaternion.clone().invert()));
+   const size=box.getSize(V3());
+   return Math.max(size.x/aspect,size.y);
+  });
+  const shared=$('sameScale').checked;
+  const caption=shared?'Shared scale in source units. Specimens and poses differ.':'Each source fits its frame independently. Sizes and poses differ.';
+  if($('scaleNote').textContent!==caption)$('scaleNote').textContent=caption;
+  panes.forEach((pane,i)=>{
+   const x=Math.round(width*i),size=Math.round(width*(i+1))-x;
+   board.setViewport(x,0,size,h);board.setScissor(x,0,size,h);
+   board.setClearColor(i%2?0xe7eeee:0xf2f6f6);
+   pane.model.scale.setScalar(1.76/(shared?Math.max(...extents):extents[i]));
+   board.render(pane.scene,lens);
+  });
+ }
+ function resetComparison(){
+  lens.position.set(side.disabled||side.value==='L'?-12:12,0,0);
+  lens.zoom=1;orbit.target.set(0,0,0);orbit.update();drawComparison();
+ }
+ function setupBoard(){
+  board=new THREE.WebGLRenderer({antialias:true});
+  board.setPixelRatio(Math.min(devicePixelRatio,2));board.setScissorTest(true);
+  plot.appendChild(board.domElement);
+  lens=new THREE.OrthographicCamera(-1,1,1,-1,.01,50);
+  orbit=new OrbitControls(lens,board.domElement);orbit.enablePan=false;
+  orbit.minZoom=.45;orbit.maxZoom=8;
+  let framePending=false;
+  orbit.addEventListener('change',()=>{
+   if(framePending)return;
+   framePending=true;
+   requestAnimationFrame(()=>{framePending=false;drawComparison();});
+  });
+  new ResizeObserver(drawComparison).observe(plot);
+ }
+ function pane(title){
+  const scene=new THREE.Scene(),model=new THREE.Group(),content=new THREE.Group();
+  const key=new THREE.DirectionalLight(0xfff8ef,2.2);
+  key.position.set(-3,4,-2);
+  const rim=new THREE.DirectionalLight(0xe4f5ff,1.45);
+  rim.position.set(3,1,2);
+  scene.add(model,new THREE.HemisphereLight(0xffffff,0x8b929e,1.85),key,rim);
+  model.add(content);
+  function add(geometry,color,source){
+   if(!geometry)throw Error('Missing '+title+' surface');
+   const mesh=new THREE.Mesh(geometry,paint[color]);
+   if(source){source.updateWorldMatrix(true,false);mesh.applyMatrix4(source.matrixWorld);}
+   content.add(mesh);
+  }
+  function finish(){
+   if(!content.children.length)throw Error('No matching surfaces in '+title);
+   const bounds=new THREE.Box3().setFromObject(content,true);
+   content.position.copy(bounds.getCenter(V3())).negate();
+   bounds.translate(content.position);
+   if(!Number.isFinite(bounds.max.length())||bounds.max.length()<=0)throw Error('Invalid '+title+' dimensions');
+   const label=document.createElement('div'),name=document.createElement('strong'),detail=document.createElement('span');
+   name.textContent=title.replace('MusculoskeletalDog','Musculo\u200bskeletal\u200bDog');
+   const n=content.children.length;
+   detail.textContent=n+(n===1?' surface':' surfaces');
+   label.append(name,detail);$('compareLabels').append(label);
+   panes.push({scene,model,bounds});
+  }
+  return {add,finish};
+ }
+ function showComparison(){
+  const id=part.value,s=side.value,whole=['body','bones','muscles'].includes(id);
+  const calf=['calf','gastroc','flexor'].includes(id),useCT=calf&&s==='L'&&greyhound&&$('showCT').checked;
+  side.disabled=whole;
+  $('addSpecimen').hidden=!!greyhound;
+  $('ctToggle').hidden=!(greyhound&&calf&&s==='L');
+  $('compareLabels').replaceChildren();panes=[];
+  const atlas=pane('Vet Atlas'),simulation=pane('MusculoskeletalDog'),ct=useCT?pane('Greyhound CT'):null;
+  function atlasAdd(name,color){
+   const meshes=layers.get('muscular').groups.get('dog_muscular_'+name+'_'+s);
+   if(!meshes)throw Error('Atlas is missing '+name);
+   for(const m of meshes)atlas.add(m.userData.baseGeometry||m.geometry,color,m);
+  }
+  if(whole){
+   for(const type of ['bones','muscles']){
+    if(id!=='body'&&id!==type)continue;
+    const bone=type==='bones',layer=layers.get(bone?'skeletal':'muscular');
+    for(const [name,meshes] of layer.groups){
+     if(!name.startsWith(bone?'dog_skeletal_':'dog_muscular_'))continue;
+     for(const m of meshes){
+      if(m.userData.experimentalShoulder||m.userData.experimentalCct)continue;
+      atlas.add(m.userData.baseGeometry||m.geometry,bone?0:1,m);
+     }
+    }
+    for(const g of dog[type].values())simulation.add(g,bone?0:1);
+   }
+  }else if(calf){
+   if(id!=='flexor'){
+    atlasAdd('gastrocnemius_lateral',1);atlasAdd('gastrocnemius_medial',2);
+    simulation.add(dog.muscles.get('m_gastrocnemius_'+s),1);
+    if(ct){ct.add(greyhound[0],1);ct.add(greyhound[1],2);}
+   }
+   if(id!=='gastroc'){
+    atlasAdd('flexor-digitorum-superficialis-pelvic',3);
+    // The unsuffixed left flexor skin belongs to the forelimb.
+    const flexor=dog.muscles.get('m_flexor_digitorum_superficialis_'+(s==='L'?'L.001':'R'));
+    flexor.computeBoundingBox();
+    if(flexor.boundingBox.min.z<=0)throw Error('Expected the pelvic limb flexor');
+    simulation.add(flexor,3);
+    if(ct)ct.add(greyhound[2],3);
+   }
+  }else{
+   atlasAdd(choices[id][1],1);
+   simulation.add(dog.muscles.get('m_'+choices[id][2]+'_'+s),1);
+  }
+  atlas.finish();simulation.finish();ct?.finish();
+  $('compareNote').textContent=calf?
+    (id==='flexor'?'': 'Red marks the lateral head and orange the medial head. MusculoskeletalDog shows both as one red surface. ')+
+    (id==='gastroc'?'':'Teal shows the superficial digital flexor. ')+
+    (useCT?'The atlas adapts this CT specimen and adds distal tendons.':s==='R'?'The CT specimen is left only.':''):
+    id==='bones'?'Each model groups bones differently. Surface counts do not equal bone counts.':'Static source geometry. Muscle surfaces can include fascia and tendon components.';
+  resetComparison();
+ }
+ function refreshComparison(){
+  try{showComparison();}catch(e){
+   panes=[];board.setScissorTest(false);board.clear();board.setScissorTest(true);
+   $('compareLabels').replaceChildren();$('compareNote').textContent=e.message;
+  }
+ }
+ async function compare(addCT){
+  if(waiting)return;
+  waiting=true;
+  part.disabled=$('compareBack').disabled=side.disabled=$('addSpecimen').disabled=$('compareReset').disabled=true;
+  try{
+   if(!board)setupBoard();
+   if(!dog){
+    $('compareNote').textContent='Loading the atlas and MusculoskeletalDog (18 MiB on first use)…';
+    await load('muscular');dog=await getDog();
+   }
+   if(addCT){
+    $('compareNote').textContent='Loading the original greyhound archive. The first download may take several minutes.';
+    greyhound=await getSpecimen();side.value='L';
+    if(!['calf','gastroc','flexor'].includes(part.value))part.value='calf';
+   }
+   refreshComparison();
+  }catch(e){
+   $('compareNote').textContent='Comparison unavailable. '+e.message+' Close and reopen to retry.';
+  }finally{
+   waiting=false;
+   part.disabled=$('compareBack').disabled=$('addSpecimen').disabled=$('compareReset').disabled=!dog;
+   side.disabled=!dog||['body','bones','muscles'].includes(part.value);
+  }
+ }
+ $('openComparison').disabled=false;
+ $('openComparison').onclick=()=>{dialog.showModal();compare(false);};
+ $('closeComparison').onclick=()=>dialog.close();
+ $('addSpecimen').onclick=()=>compare(true);
+ $('compareReset').onclick=resetComparison;
+ $('compareBack').onclick=()=>{
+  if(!lens)return;
+  lens.position.set(0,0,12);lens.zoom=1;orbit.update();drawComparison();
+ };
+ $('sameScale').onchange=drawComparison;
+ $('showCT').onchange=refreshComparison;
+ part.onchange=side.onchange=refreshComparison;
+
  }catch(e){status.textContent='Viewer failed: '+e.message+'. Check internet access and WebGL.';console.error(e);}
 })();
 )---"
@@ -649,8 +953,8 @@ local({
   ui <- fluidPage(
     tags$head(tags$title('Vet Anatomy Lab'),
       tags$style(HTML('body{background:#f3f5f6;color:#23313a} .container-fluid{max-width:1500px;margin:auto;padding:22px} #view{height:65vh;min-height:350px;border:1px solid #d6dde0;border-radius:10px;overflow:hidden} #view canvas{display:block} .tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0} #structure{max-width:320px;padding:7px} button{background:white;border:1px solid #cbd5d9;border-radius:6px;padding:7px 12px} button.active{background:#176d60;border-color:#176d60;color:white} .muted{color:#5c6b73;font-size:13px} label{margin:0}')),
-      tags$script(type='importmap',HTML('{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}'))),
-    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.10.3 hindlimb source review'),
+      tags$script(type='importmap',HTML(sprintf('{"imports":{"three":"%sbuild/three.module.js","three/addons/":"%sexamples/jsm/"}}', modules, modules)))),
+    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.11 model comparison prototype'),
     tags$details(tags$summary('Round 1 — anatomy references and coverage audit'),
       tags$p('Inventory checks only. Source references are for independent comparison, not certification of 3D surfaces. The original anatomy is the default; experimental tendon widening is opt-in. Original atlas vertices are unchanged; new experimental shoulder candidates are reported separately.'),
       tags$table(tags$tbody(id='auditRows')),
@@ -659,7 +963,49 @@ local({
         tags$a(href='https://vanat.ahc.umn.edu/carnLabs/Lab06/Lab06.html',target='_blank',rel='noopener','UMN deep hip dissection images'),' | ',
         tags$a(href='https://vanat.ahc.umn.edu/carnLabs/Lab07/Lab07.html',target='_blank',rel='noopener','UMN distal hindlimb dissection images'),' | ',
         tags$a(href='https://pubmed.ncbi.nlm.nih.gov/16229435/',target='_blank',rel='noopener','Calcaneal tendon ultrasound study'))),
-    tags$div(class='tools',role='group',`aria-label`='Anatomical layers',layer_button('skeletal','Bones'),layer_button('muscular','Muscles')),
+    tags$div(class='tools',role='group',`aria-label`='Anatomical layers',layer_button('skeletal','Bones'),layer_button('muscular','Muscles'),
+      tags$button(type='button',id='openComparison',disabled=NA,'Compare models')),
+    HTML(r"---(<style>
+ #compareDialog{width:min(96vw,1600px);max-width:96vw;max-height:95vh;color:#153338;background:#fff;border:0;border-radius:14px;padding:20px 24px}
+ #compareDialog::backdrop{background:#102830aa}
+ #compareDialog [hidden]{display:none!important}
+ #compareDialog header,#compareDialog .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+ #compareDialog h3{font-size:22px;font-weight:600;margin:0 auto 0 0}
+ #compareDialog .bar{margin:16px 0}
+ #compareDialog select{padding:8px;border:1px solid #afc6c6;border-radius:6px;background:white;max-width:100%}
+ #compareDialog a{color:#09695f}
+ #comparePlot{height:55vh;min-height:280px;background:#f1f5f5}
+ #comparePlot canvas{display:block;width:100%;height:100%}
+ #compareLabels{display:flex;margin-top:10px}
+ #compareLabels div{flex:1;text-align:center;min-width:0;overflow-wrap:anywhere}
+ #compareLabels strong{font-size:17px;display:block}
+ #compareLabels span{font-size:13px;color:#536970}
+ #compareNote{margin:16px 0 4px}
+ #compareDialog footer{font-size:13px;color:#536970}
+ #compareDialog button:disabled{opacity:.6}
+ @media(max-width:650px){#compareDialog{padding:12px}#compareLabels strong{font-size:12px}#comparePlot{height:37vh;min-height:210px}#compareDialog .bar{gap:8px;margin:10px 0}#compareLabels{align-items:baseline}#compareLabels span{font-size:11px}}
+</style>
+<dialog id="compareDialog" aria-labelledby="compareTitle">
+ <header><h3 id="compareTitle">Canine model comparison</h3>
+ <button id="closeComparison" type="button">Return to atlas</button></header>
+ <div class="bar">
+  <select id="comparePart" aria-label="Anatomy to compare"></select>
+  <select id="compareSide" aria-label="Side"><option value="L">Left</option><option value="R">Right</option></select>
+  <button id="compareBack" type="button">Caudal</button>
+  <button id="compareReset" type="button">Reset view</button>
+  <label><input type="checkbox" id="sameScale"> Shared scale</label>
+  <label hidden id="ctToggle"><input type="checkbox" id="showCT" checked> Greyhound CT</label>
+  <button id="addSpecimen" type="button">Add greyhound CT (431 MiB)</button>
+ </div>
+ <div id="comparePlot"></div>
+ <div id="compareLabels"></div>
+ <p id="compareNote" role="status"></p>
+ <footer>Drag to rotate. Scroll to zoom. <span id="scaleNote"></span>
+ <br>Private evaluation only. <a href="https://github.com/Ketbome/vet-atlas" target="_blank" rel="noopener">Vet Atlas</a> ·
+ <a href="https://github.com/vittorione94/MusculoskeletalDog" target="_blank" rel="noopener">MusculoskeletalDog</a> ·
+ <a href="https://doi.org/10.6084/m9.figshare.7240529.v2" target="_blank" rel="noopener">J. Hutchinson, RVC greyhound CT (CC BY 4.0)</a></footer>
+</dialog>
+)---"),
     tags$div(id='categories',class='tools',`aria-label`='Tissue visibility'),
     tags$div(class='tools',tags$select(id='structure',tags$option(value='','All structures')),tags$label(tags$input(id='isolate',type='checkbox'),' Isolate'),tags$label(tags$input(id='context',type='checkbox'),' Show skeleton')),
     tags$div(id='muscleTools',style='display:none;',
@@ -727,5 +1073,5 @@ local({
     tags$div(id='view'),tags$h4(id='selected','Skeletal & Joint Anatomy'),tags$p(class='muted','Drag to rotate · Scroll to zoom · Click a structure to highlight'),tags$p(id='status',class='muted','Loading skeleton…'),
     tags$p(class='muted','Private evaluation only. Reference meshes are not validated for teaching or licensed for general commercial redistribution. ',tags$a(href='https://github.com/Ketbome/vet-atlas/blob/main/scripts/build-dog-skeletal.ts',target='_blank',rel='noopener','Skeletal source'),' · ',tags$a(href='https://github.com/Ketbome/vet-atlas/blob/main/scripts/build-dog-muscular.ts',target='_blank',rel='noopener','Muscle source'),' · ',tags$a(href='https://doi.org/10.6084/m9.figshare.7240529.v2',target='_blank',rel='noopener','Greyhound CT dataset')),
     tags$script(HTML(flags)),tags$script(type='module',HTML(js)))
-  shiny::runApp(shinyApp(ui,function(input,output,session){}),launch.browser=TRUE)
+  shiny::runApp(shinyApp(ui,server),launch.browser=getOption("shiny.launch.browser",TRUE))
 })
