@@ -47,6 +47,39 @@ with sync_playwright() as pw, TemporaryDirectory() as folder:
     visit()
     revision = page.evaluate('window.vetReviewId')
     assert len(revision) == 64
+    # Each prompt must follow the selected surface and end. Guidance is never evidence.
+    for group, cases in {
+        'Atlas': [('dog_muscular_teres-major_candidate', 'caudal border', '__unknown__'),
+                  ('dog_muscular_teres-minor_candidate', 'infraglenoid', '__unknown__'),
+                  ('dog_muscular_iliopsoas', 'L2 and L3', 'ajvr.25.11.0404'),
+                  ('dog_muscular_latissimus-dorsi', 'teres major tuberosity', '__unknown__')],
+        'Movement': [('m_latissimus_dors', 'teres major tuberosity', '__unknown__'),
+                     ('m_teres_major', 'shared', '__unknown__'),
+                     ('m_teres_minor', 'lateral humerus', '__unknown__'),
+                     ('m_iliacus', 'arcuate line', 'ajvr.25.11.0404'),
+                     ('m_psoas_major', 'L3–L7', 'ajvr.25.11.0404')],
+        'Extrinsic': [('Common iliopsoas tendon', 'lesser trochanter', 'ajvr.25.11.0404'),
+                      ('Iliacus', 'arcuate line', 'ajvr.25.11.0404'),
+                      ('Psoas major', 'L2 and L3', 'ajvr.25.11.0404'),
+                      ('Latissimus dorsi', 'teres major tuberosity', '__unknown__')],
+        'Interfaces': [('Psoas major', 'L3–L7', 'PMC10291697', 'start'),
+                       ('Iliacus', 'arcuate line', 'cranial-thigh', 'start'),
+                       ('Latissimus dorsi', 'last two or three ribs', 'javma.246.2.226', 'start'),
+                       ('Iliacus', 'Figure 2', 'ajvr.25.11.0404', 'end'),
+                       ('Psoas major', 'lesser trochanter', 'ajvr.25.11.0404', 'end'),
+                       ('Latissimus dorsi', 'teres major tuberosity', '__unknown__', 'end')]
+    }.items():
+        page.select_option('#assessGroup', group)
+        for name, landmark, source, *end in cases:
+            for side in 'RL':
+                key = f'{name}_{side}' + (' / ' + end[0] if end else '')
+                page.select_option('#assessItem', key)
+                assert landmark.lower() in page.inner_text('#assessHint').lower(), key
+                assert source in page.get_attribute('#assessReference', 'href'), key
+                assert field('decision').input_value() == 'pending'
+                assert not field('independent').is_checked()
+                assert not field('evidence').input_value() and not field('landmarks').input_value()
+    print('Canine attachment prompts and empty records passed on both sides')
     out = os.getenv('CAPTURES')
     if out:
         Path(out).mkdir(parents=True, exist_ok=True)

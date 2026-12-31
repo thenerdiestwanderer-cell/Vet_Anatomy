@@ -210,6 +210,22 @@ window.testLab = async ({seed, names, cases}) => {
     }
   });
   await change('Study');
+  for(const side of ['L','R']){
+    for(const [name,origin,site] of [
+      ['latissimus-dorsi','last two or three ribs','teres major tuberosity'],
+      ['teres-major_candidate','caudal border of the scapula','teres major tuberosity'],
+      ['teres-minor_candidate','Infraglenoid tubercle','Teres minor tuberosity'],
+      ['iliopsoas','L2 and L3','lesser trochanter']
+    ]){
+      pick.value='dog_muscular_'+name+'_'+side;pick.onchange();
+      const fields=description(pick.value).fields;
+      check(fields.Origin.includes(origin)&&fields.Insertion.includes(site),'landmarks '+pick.value);
+      check(!$('siteReading').hidden&&$('siteOrigin').protocol==='https:'&&$('siteEnd').protocol==='https:','sources '+pick.value);
+      check($('siteBook').textContent.includes(name==='iliopsoas'?'2-51':'2-16'),'dissection figure '+name);
+    }
+    const lumbar=targetsFor(pick.value).filter(([role])=>role==='Context').map(([,bone])=>bone);
+    check(lumbar.join(',')==='dog_skeletal_vertebrae-lumbar_l2,dog_skeletal_vertebrae-lumbar_l3','lumbar context');
+  }
   trials('Study',()=>{
     const key=sample(soft),card=description(key);
     pick.value=key;pick.onchange();
@@ -306,6 +322,27 @@ window.testLab = async ({seed, names, cases}) => {
       check(skeletonVisible(),'restore bones '+r.key);
     }
   }
+  for(const side of ['L','R']){
+    laterality.value=side;example('fore');
+    for(const button of ['shoulderCourse','shoulderEnds']){
+      $(button).click();camera.updateMatrixWorld();
+      const angle=camera.matrixWorld.clone(),lat=visibleParts()[0];
+      for(const layer of ['both','teres','minor','latissimus']){
+        shoulderLayer.value=layer;shoulderLayer.onchange();
+        camera.updateMatrixWorld();teres.updateMatrixWorld();
+        check(angle.equals(camera.matrixWorld),'camera moved on layer change');
+        check(teres.visible===(layer!=='latissimus'),'overlay visibility');
+        check(lat.mesh.visible===['both','latissimus'].includes(layer),'latissimus visibility');
+        if(teres.visible){
+          const key='dog_muscular_teres-'+(layer==='minor'?'minor':'major')+'_candidate_'+side;
+          const source=meshes.get(key);
+          check(teres.geometry===source.geometry&&teres.matrixWorld.equals(source.matrixWorld),'shoulder registration '+key);
+        }
+      }
+    }
+    $('shoulderCourse').click();example('hind');
+    check(!teres.visible&&$('shoulderCompare').hidden,'overlay leaked into hindlimb');
+  }
   trials('Extrinsic',()=>{
     const front=random()<.5,counts=front?foreCounts:hindCounts;
     const id=sample(Object.keys(counts)),side=sample(['L','R']),aspect=.45+random()*1.95;
@@ -333,6 +370,7 @@ window.testLab = async ({seed, names, cases}) => {
         check(r.tip.visible===(layer==='tendon'||layer==='inside'),'tendon '+r.key);
       }
       for(const k of [r.from,r.to])if(k)boneKeys.add(k);
+      if(r.name==='Psoas major')boneKeys.add('dog_skeletal_vertebrae-lumbar_l3');
       endpoints.expandByPoint(girdleEnd(r,which));
       const p=r.geometry.attributes.position;
       for(let i=0;i<p.count;i++){

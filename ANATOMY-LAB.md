@@ -66,6 +66,31 @@ Open **Anatomy lab → Extrinsic** and choose a region, side and muscle. **Trace
 
 The thoracic limb has a muscular sling. The pelvic limb has a bony connection at the sacroiliac joint. The pelvic view separates the direct lumbar contribution to the hip flexor from the sublumbar stabilizers and adjacent gluteal muscles.
 
+### Canine shoulder and hip landmarks
+
+In **Study**, select an atlas muscle to see the origin, insertion and sources. In **Extrinsic**, trace one part to distinguish its modeled path from the anatomical target. In **Assess**, compare the same side and switch between **Start** and **End**. A muscle can meet a shared tendon well before the tendon reaches bone.
+
+| Muscle | Origin to look for | Distal attachment to follow |
+| --- | --- | --- |
+| Latissimus dorsi | Broad thoracolumbar fascia over the last seven or eight thoracic and the lumbar spines, with slips at the last two or three ribs | Follow the flat tendon toward the axilla. It joins teres major at the teres major tuberosity on the proximal medial shaft of the humerus. |
+| Teres major | Caudal angle and adjacent proximal caudal scapular border, with fibers from subscapularis | From the medial side, follow the fibers into the latissimus tendon at the same tuberosity. |
+| Teres minor | Infraglenoid tubercle and distal third of the caudal scapular border. Thin aponeurotic fibers extend farther along the border. | Look deep to deltoideus beside infraspinatus. Follow the separate attachment to the teres minor tuberosity beside the proximal end of the tricipital line on the lateral humerus. |
+| Psoas major | Ventral lumbar bodies and transverse processes, including the L2 and L3 transverse processes. Follow the additional L3–L7 connections via the aponeurosis shared with quadratus lumborum. | Joins iliacus in the common iliopsoas tendon at the lesser trochanter, just distal to the hip joint on the medial femur. |
+| Iliacus | Smooth ventral ilium between the arcuate line and lateral border | Follow its contribution to the common tendon. In the ventromedial ultrasound view, iliacus lies deep to the tendon and psoas major superficial to it. |
+
+**Model limitations.** The extrinsic latissimus and atlas teres major candidate have separate terminal patches. Their contact farther up the arm does not demonstrate a shared insertion. The extrinsic psoas major uses one L2 anchor. L3 is visible for comparison and the lumbar aponeurosis is missing. Both hip bellies join the modeled tendon, but the exact footprint on this femur and the limits of the muscle fibers remain unverified. The movement model is a different dog.
+
+**Compare the shoulder.** Open **Tendon close-up → Compare muscles**. Switch **Shoulder layers** without rotating to trace the underlying teres major in teal. **Compare insertions** looks at the medial humerus. Use **Compare muscles** again before selecting the purple teres minor for a lateral view. The layer controls use the current atlas candidates. Their outlines and their attachment levels need independent review.
+
+**Evidence for placement**
+
+- [Evans and de Lahunta, *Guide to the Dissection of the Dog*, 8th ed.](https://shop.elsevier.com/books/guide-to-the-dissection-of-the-dog/evans/978-0-323-39165-8), chapter 2. Compare figures 2-14 and 2-16 for latissimus and teres major, 2-13 and 2-16 for teres minor, and 2-49 through 2-51 and 2-57 for iliopsoas. The book describes a broader lumbar origin than the current L2 anchor.
+- [Shahar and Milgram, 2005](https://pubmed.ncbi.nlm.nih.gov/15562505/) measured forelimb origins and insertions in four dogs using bone-based coordinate systems. The abstract establishes the method. Transferring coordinates requires matching the bone frames and scale. The shared tendon description comes from the [NC State teres major dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__/) and [Edge-Hughes, 2004, conference proceedings, Anatomy](https://caninefitness.com/docs/Teres-Major.pdf).
+- [Pavletic and colleagues, canine flap case report, Discussion](https://avmajournals.avma.org/view/journals/javma/246/2/javma.246.2.226.xml) describes the caudal rib fascia. [NC State, Latissimus dorsi](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-3-extrinsic-thoracic-limb-muscles-mm/) identifies the main fascial origin and humeral target.
+- [Paiva, 1946](https://revistas.usp.br/rfmvusp/en/article/view/62166) dissected 101 canine forelimbs. The paper studies the **scapular origin** of teres minor, including the aponeurosis and short tendon. The [NC State teres minor dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__/) identifies its humeral insertion and the surrounding muscles.
+- [Cannon and Puchalski, 2008](https://pubmed.ncbi.nlm.nih.gov/18720772/) checked ultrasound localization with dye and dissection in five canine cadavers. L3 and the common insertion were consistently identifiable. L2 was harder to image. [Sack et al., 2023, introduction](https://pmc.ncbi.nlm.nih.gov/articles/PMC10291697/) describes the additional lumbar connections. The study of 72 agility dogs focused on injuries.
+- [Todd-Donato et al., Figure 2A–C](https://avmajournals.avma.org/view/journals/ajvr/87/4/ajvr.25.11.0404.xml) compares ultrasound, dissection and MRI. Use the transverse MRI for the lesser trochanter and the oblique plane to follow the curved tendon. The [NC State pelvic dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-4-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/) locates the iliacus origin and places the distal iliopsoas between pectineus medially and rectus femoris laterally.
+
 ### Evidence and limits
 
 - [NC State thoracic limb dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-3-extrinsic-thoracic-limb-muscles-mm/) describes each of the eight groups. In dogs the superficial pectorals attach to the proximal humerus. The original imported surface extends into the forearm. The new reconstruction stops at the humeral crest. The original atlas also lacks a rhomboideus entry.

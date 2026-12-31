@@ -1559,6 +1559,36 @@ local({
   'triceps-brachii_lateral':'Deep brachial','triceps-brachii_medial':'Deep brachial and collateral ulnar',
   'biceps-brachii':'Bicipital branch'
  };
+ // Canine landmarks for teaching and comparison. No specimen coordinates or approvals.
+ const humeralSite={
+  figures:'2-14 and 2-16',
+  insertion:'Shared tendon at the teres major tuberosity on the proximal medial humeral shaft',
+  check:'Trace latissimus dorsi and teres major into the same terminal tendon. Contact with the humerus alone cannot establish that they join.',
+  reference:chapters[10]
+ };
+ const femoralSite={
+  figures:'2-49 to 2-51 and 2-57',
+  insertion:'Common iliopsoas tendon on the lesser trochanter of the proximal medial femur',
+  check:'Find the lesser trochanter just distal to the hip joint. In the ventromedial ultrasound view, psoas major lies superficial to the tendon and iliacus deep to it. Compare Figure 2.',
+  reference:'https://avmajournals.avma.org/view/journals/ajvr/87/4/ajvr.25.11.0404.xml'
+ };
+ const psoasOrigin='Ventral lumbar bodies and transverse processes, including L2 and L3, with L3–L7 aponeurotic connections through quadratus lumborum';
+ const iliacusOrigin='Ventral ilium between the arcuate line and the lateral border';
+ const canineSites={
+  'latissimus-dorsi':{...humeralSite,origin:'Thoracolumbar fascia over the caudal thoracic and lumbar spines, plus slips at the last two or three ribs',
+   originRef:'https://avmajournals.avma.org/view/journals/javma/246/2/javma.246.2.226.xml'},
+  'teres-major':{...humeralSite,origin:'Caudal angle and proximal caudal border of the scapula, with fibers from subscapularis',
+   originRef:'https://caninefitness.com/docs/Teres-Major.pdf'},
+  'teres-minor':{figures:'2-13 and 2-16',origin:'Infraglenoid tubercle and distal third of the caudal scapular border',
+   insertion:'Teres minor tuberosity on the proximal lateral humerus beside the upper end of the tricipital line',
+   check:'Look deep to deltoideus beside infraspinatus. This muscle has its own insertion. The slender aponeurotic origin extends beyond the fleshy belly.',
+   originRef:'https://revistas.usp.br/rfmvusp/en/article/view/62166',reference:chapters[10]},
+  iliopsoas:{...femoralSite,origin:'Psoas major · '+psoasOrigin+'. Iliacus · '+iliacusOrigin,
+   originRef:'https://pubmed.ncbi.nlm.nih.gov/18720772/'},
+  'psoas-major':{...femoralSite,origin:psoasOrigin,originRef:'https://pmc.ncbi.nlm.nih.gov/articles/PMC10291697/'},
+  iliacus:{...femoralSite,origin:iliacusOrigin,originRef:chapters[32]},
+  'common-iliopsoas-tendon':{...femoralSite,origin:'Convergence of psoas major and iliacus'}
+ };
  const guide=new Map();
  // Name | reading | approximate depth | bone targets | origin | insertion | action | nerve
  for(const row of `gluteus-medius|32|2|os-coxae femur|Gluteal surface of ilium|Greater trochanter|Extend and abduct hip|Cranial gluteal
@@ -1575,7 +1605,7 @@ quadriceps-femoris_rectus-femoris|32|2|os-coxae patella|Ilium cranial to acetabu
 quadriceps-femoris_vastus-lateralis|32|2|femur patella|Proximal lateral femur|Patella, then tibial tuberosity via patellar ligament|Extend stifle|Femoral
 quadriceps-femoris_vastus-medialis|32|2|femur patella|Proximal medial femur|Patella, then tibial tuberosity via patellar ligament|Extend stifle|Femoral
 quadriceps-femoris_vastus-intermedius|32|3|femur patella|Cranial femoral shaft|Patella, then tibial tuberosity via patellar ligament|Extend stifle|Femoral
-iliopsoas|32|3|os-coxae,vertebra-l1 femur|Ilium and lumbar vertebrae|Lesser trochanter|Flex hip|Femoral and lumbar branches
+iliopsoas|32|3|os-coxae,vertebrae-lumbar_l2,vertebrae-lumbar_l3 femur|||Flex hip|Femoral and lumbar branches
 pectineus|30|2|os-coxae femur|Iliopubic eminence and prepubic tendon|Distomedial femur|Adduct limb|Obturator
 adductor|30|2|os-coxae femur|Pubis and ischium|Caudal femur|Adduct limb|Obturator
 obturator-externus|32|3|os-coxae femur|Ventral rim of obturator foramen|Trochanteric fossa|Rotate hip laterally|Obturator
@@ -1598,8 +1628,8 @@ rectus-abdominis|24|2|sternum_xiphoid os-coxae|Sternum and costal cartilages|Pub
 serratus-ventralis|9|3|- scapula|Caudal cervical vertebrae and cranial ribs|Serrated face of scapula|Suspend trunk between forelimbs|Cervical branches and long thoracic
 obliquus-externus-abdominis|24|1|- os-coxae|Caudal ribs and thoracolumbar fascia|Linea alba and prepubic tendon via aponeurosis|Compress abdomen and rotate trunk|Thoracic and lumbar ventral branches
 subscapularis|10|3|scapula humerus|Subscapular fossa|Lesser tubercle|Adduct and stabilize shoulder|Subscapular and axillary branches
-teres-major|10|2|scapula humerus|Caudal scapular angle|Teres major tuberosity|Flex shoulder|Axillary
-teres-minor|10|3|scapula humerus|Distal caudal scapular border|Teres minor tuberosity|Flex and laterally rotate shoulder|Axillary
+teres-major|10|2|scapula humerus|||Flex shoulder|Axillary
+teres-minor|10|3|scapula humerus|||Flex and laterally rotate shoulder|Axillary
 supraspinatus|10|2|scapula humerus|Supraspinous fossa|Greater tubercle|Extend and stabilize shoulder|Suprascapular
 infraspinatus|10|2|scapula humerus|Infraspinous fossa|Greater tubercle|Stabilize and laterally rotate shoulder|Suprascapular
 brachialis|10|2|humerus ulna,radius|Proximal caudal humerus|Ulnar and radial tuberosities|Flex elbow|Musculocutaneous
@@ -1614,7 +1644,7 @@ deltoideus_scapular|10|1|scapula humerus|Scapular spine via aponeurosis|Deltoid 
 deltoideus_acromial|10|1|scapula humerus|Acromion|Deltoid tuberosity|Flex shoulder and abduct arm|Axillary
 pectorales_profundus|9|2|- humerus|Ventral sternum and abdominal fascia|Lesser tubercle region|Adduct and retract forelimb|Caudal pectoral
 pectorales_superficiales|9|1|manubrium humerus|Manubrium and cranial sternum|Crest of greater tubercle|Adduct forelimb|Cranial pectoral
-latissimus-dorsi|9|1|- humerus|Thoracolumbar fascia and caudal ribs|Teres major tuberosity|Retract limb and flex shoulder|Thoracodorsal
+latissimus-dorsi|9|1|- humerus|||Retract limb and flex shoulder|Thoracodorsal
 trapezius|9|1|- scapula|Median neck raphe and supraspinous ligament|Scapular spine|Elevate scapula|Accessory
 omotransversarius|9|1|atlas scapula|Atlas wing|Distal scapular spine|Advance forelimb|Accessory
 brachiocephalicus_cleidobrachialis|9|1|- humerus|Clavicular intersection|Humeral crest|Advance forelimb|Brachiocephalic branch of axillary
@@ -1623,9 +1653,10 @@ temporalis|25|1|skull mandible|Temporal fossa|Coronoid process|Close jaw|Mandibu
 masseter|25|1|skull mandible|Zygomatic arch|Masseteric fossa|Close jaw|Mandibular division of trigeminal
 sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|Flex head and neck|Accessory and cervical branches`.split('\n')){
   const [name,chapter,depth,targets,Origin,Insertion,Action,Innervation]=row.split('|');
-  const fields={Origin,Insertion,Action,Innervation};
+  const site=canineSites[name];
+  const fields={Origin:site?.origin||Origin,Insertion:site?.insertion||Insertion,Action,Innervation};
   if(arteries[name])fields['Arterial supply example']=arteries[name];
-  guide.set(name,{chapter,depth:+depth,targets,fields});
+  guide.set(name,{chapter,depth:+depth,targets,fields,site});
  }
  const cctPrefix='common-calcaneal-tendon_',wrap='superficial-digital-flexor-wrap',trunk='gastrocnemius-common-trunk';
  const connections={
@@ -1661,6 +1692,13 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
   }
   $('chapter').href=chapters[card.chapter];
   $('chapter').textContent=(card.chapter==25?'Minnesota':'NC State')+' dissection guide ↗';
+  $('siteReading').hidden=!card.site;
+  if(card.site){
+   $('siteCheck').textContent=card.site.check;
+   $('siteBook').textContent='Guide to the Dissection of the Dog, 8th ed. · Figures '+card.site.figures;
+   $('siteOrigin').href=card.site.originRef;
+   $('siteEnd').href=card.site.reference;
+  }
  }
  function quiz(card,random=Math.random){
   const keys=Object.keys(card.fields),field=keys[Math.floor(random()*keys.length)];
@@ -2113,7 +2151,7 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  }
  function targetsFor(key){
   const card=description(key),suffix=key.match(/_[LR]$/)?.[0]||'';
-  const bone=name=>'dog_skeletal_'+name+(/^(skull|mandible|sacrum|manubrium|atlas|vertebra-|sternum_)/.test(name)?'':suffix);
+  const bone=name=>'dog_skeletal_'+name+(/^(skull|mandible|sacrum|manubrium|atlas|vertebra-|vertebrae-lumbar_|sternum_)/.test(name)?'':suffix);
   if(card?.links)return card.links.map(name=>[key.includes(wrap)&&name==='tarsus'?'Context':'Continuity',name==='tarsus'?bone(name):
    'dog_muscular_'+(connections[name]?cctPrefix+name+'_candidate':name)+suffix]);
   // A distal attachment through fascia or another segment can be far from
@@ -2122,7 +2160,7 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
    names.split(',').map(name=>{
     const indirect=(i&&/via fascia/.test(card.fields.Insertion))||
      (i&&name==='tarsus'&&/^(gastrocnemius|flexor-digitorum-superficialis-pelvic)/.test(stem(key)))||
-     name==='vertebra-l1';
+     name==='vertebra-l1'||name.startsWith('vertebrae-lumbar_');
     return [indirect?'Context':i?'Insertion':'Origin',bone(name)];
    }))||[];
  }
@@ -2718,6 +2756,11 @@ function prepareSurface(mesh,bone,tendon){
   translucent.transparent=true;translucent.opacity=.18;translucent.depthWrite=false;
   const wrap=new THREE.MeshStandardMaterial({color:0xe0ebdc,roughness:.65,transparent:true,opacity:.26,depthWrite:false});
   const tissue=$('extraTissue'),fascia=$('extraFascia');
+  // Display a copy on the same skeleton. Keep the atlas candidate and its review independent.
+  const shoulderLayer=$('shoulderLayer'),teres=new THREE.Mesh(undefined,materialFor(0x00877d));
+  teres.matrixAutoUpdate=false;
+  const faded=flesh.clone();
+  faded.transparent=true;faded.opacity=.42;faded.depthWrite=false;faded.side=THREE.FrontSide;
   world.add(girdle);
   const region=$('extraRegion'),laterality=$('extraSide'),muscle=$('extraMuscle'),component=$('extraPart');
   const fore={
@@ -2725,13 +2768,13 @@ function prepareSurface(mesh,bone,tendon){
    rhomboid:['Rhomboideus','Occipital crest, median neck raphe and T1–T7 spines','Dorsal scapular border','Capitis, cervicis and thoracis elevate and stabilize the scapula deep to trapezius.'],
    brachio:['Brachiocephalicus','Mastoid process and dorsal neck midline','Distal cranial humerus','Both head and neck parts meet cleidobrachialis at the fibrous clavicular intersection. Advances the limb.'],
    omo:['Omotransversarius','Wing of atlas','Acromion and distal scapular spine','Advances the limb or bends the neck laterally when the limb is fixed.'],
-   latissimus:['Latissimus dorsi','Thoracolumbar fascia','Teres major tuberosity of humerus','The sheet narrows into a flat insertion on the medial arm. Retracts the limb and flexes the shoulder.'],
+   latissimus:['Latissimus dorsi',canineSites['latissimus-dorsi'].origin,humeralSite.insertion,'Retracts the limb and flexes the shoulder. The modeled latissimus and teres major candidate still end separately. '+humeralSite.check,humeralSite.reference],
    superficial:['Superficial pectoral','Cranial sternum, sternebrae 1–3','Crest of the greater tubercle','Descending and transverse parts adduct the limb. The canine attachment ends on the proximal humerus.'],
    deep:['Deep pectoral','Ventral sternum','Lesser and greater humeral tubercles','The ascending pectoral adducts the limb. Follow the two paths toward the medial and cranial shoulder.'],
    serratus:['Serratus ventralis','Caudal cervical transverse processes and cranial ribs','Serrated face on the medial scapula','This muscular sling supports the trunk. Select a cervical or rib slip to trace its course.']
   };
   const hind={
-   iliopsoas:['Iliopsoas','Lumbar bodies and transverse processes, ventral ilium','Lesser trochanter of femur','Psoas major joins iliacus in a common hip flexor. Follow the short tendon to the medial femur.',chapters[32]],
+   iliopsoas:['Iliopsoas',canineSites.iliopsoas.origin,femoralSite.insertion,'Flexes the hip. The model samples the psoas major origin at L2 only. '+femoralSite.check,femoralSite.reference],
    minor:['Psoas minor','Ventral caudal thoracic and cranial lumbar bodies','Ilium near the iliopubic eminence','This sublumbar muscle tensions the pelvis through a long, thin tendon. It ends before crossing the hip.', 'https://onlinepethealth.com/what-do-we-really-know-about-iliopsoas-strain/'],
    quadratus:['Quadratus lumborum','Caudal thoracic and lumbar region near the last ribs','Iliac crest','A deep lumbar stabilizer. One representative path marks the sublumbar corridor. Segmental slips are omitted.','https://pubmed.ncbi.nlm.nih.gov/34679966/'],
    gluteal:['Superficial gluteal','Sacrum, proximal tail and gluteal fascia','Third trochanter of femur','Related hip extensor and abductor. Its aponeurosis passes under biceps femoris.',chapters[32]],
@@ -2753,7 +2796,9 @@ function prepareSurface(mesh,bone,tendon){
    smallJunction=close;
    const selected=$('extraBones').value,side=laterality.value,front=region.value==='fore';
    const mode=selected==='auto'?(close?'off':'all'):selected;
-   const required=new Set(visibleParts().flatMap(r=>[r.from,r.to]));
+   const parts=visibleParts(),required=new Set(parts.flatMap(r=>[r.from,r.to]));
+   if(parts.some(r=>r.name==='Psoas major'))required.add('dog_skeletal_vertebrae-lumbar_l3');
+   if(teres.visible)required.add('dog_skeletal_scapula_'+side);
    const keep=front?/^(scapula|humerus|ribs_|vertebrae-thoracic|vertebrae-cervical|vertebra-c7|atlas|axis|skull|mandible|manubrium|sternum)/:
     /^(os-coxae|femur|sacrum|vertebra-l1|vertebrae-lumbar|vertebrae-thoracic_t1[123]|ribs_1[23]_)/;
    for(const m of girdle.children){
@@ -2765,6 +2810,10 @@ function prepareSurface(mesh,bone,tendon){
   function frameGirdle(end){
    drawGirdleBones(false);
    const box=new THREE.Box3(),side=laterality.value;
+   if(teres.visible&&end===undefined&&shoulderLayer.value!=='both'){
+    box.setFromObject(teres,true);
+    return focus(box.getCenter(V3()),box.getSize(V3()).length()*1.15,side);
+   }
    for(const r of visibleParts()){
     if(end===undefined)box.union(r.geometry.boundingBox);
     else box.expandByPoint(girdleEnd(r,end));
@@ -2816,11 +2865,25 @@ function prepareSurface(mesh,bone,tendon){
   }
   function drawGirdle(refit=true){
    const side=laterality.value,front=region.value==='fore',key=muscle.value,card=catalogue()[key];
+   const compare=mode==='Extrinsic'&&key==='latissimus'&&
+    ['major','minor'].every(k=>meshes.has('dog_muscular_teres-'+k+'_candidate_'+side));
+   $('shoulderCompare').hidden=!compare;
+   if(!compare)shoulderLayer.value='latissimus';
+   const minor=shoulderLayer.value==='minor',solo=minor||shoulderLayer.value==='teres';
+   const candidate=minor?'teres-minor':'teres-major';
+   teres.visible=shoulderLayer.value!=='latissimus';
+   if(teres.visible){
+    const source=meshes.get('dog_muscular_'+candidate+'_candidate_'+side);
+    teres.geometry=source.geometry;
+    teres.material.color.setHex(minor?0x77449d:0x00877d);
+    teres.matrix.copy(source.matrixWorld);teres.matrixWorldNeedsUpdate=true;
+   }
    const visible=visibleParts();
    const show=tissue.value;
    for(const r of extraParts){
     const on=visible.includes(r);
-    r.mesh.visible=on;
+    r.mesh.visible=on&&!solo;
+    if(r.group==='latissimus')r.outer.material=teres.visible?faded:intact;
     const divided=on&&r.bands.length>0;
     r.trace.visible=divided&&$('extraTrace').checked;
     r.outer.visible=on&&(show==='intact'||(!r.belly&&(show!=='belly'||visible.length===1)));
@@ -2832,15 +2895,20 @@ function prepareSurface(mesh,bone,tendon){
     }
    }
    const onlyTendon=visible.length===1&&!visible[0].bands.length;
-   tissue.disabled=onlyTendon;fascia.disabled=onlyTendon||show!=='intact';
-   $('extraTrace').disabled=onlyTendon;
+   tissue.disabled=solo||onlyTendon;fascia.disabled=solo||onlyTendon||show!=='intact';
+   $('extraTrace').disabled=solo||onlyTendon;
    $('extraZoom').hidden=onlyTendon;
    if(refit)$('extraDetail').textContent=onlyTendon?
     'Free tendon · '+visible[0].lengthMm.toFixed(1)+' mm along the model. Ultrasound reference median 13.5 mm. Select Iliacus or Psoas major to inspect the junction.':
     'Select a junction. Distances follow the estimated centerline.';
    $('extraNote').textContent=card?card[3]:front?'Select a muscle to see what connects the trunk and neck to the thoracic limb.':
     'Iliopsoas crosses the hip. Psoas minor and quadratus lumborum end on the pelvis. The two gluteal views show related sacral attachments.';
-   $('extraInfo').hidden=!card;
+   if(solo){
+    const site=canineSites[candidate];
+    $('extraNote').textContent=site.origin+' → '+site.insertion+'. '+site.check;
+   }
+   $('minorCaution').hidden=!minor;
+   $('extraInfo').hidden=!card||solo;
    const part=(component.value||visible.length===1)&&visible[0];
    $('extraRoute').hidden=!part;
    $('extraShape').hidden=!part||!skinProfiles[part.name];
@@ -2853,12 +2921,15 @@ function prepareSurface(mesh,bone,tendon){
      if(!start)start=part.bands[0].kind;
     }
     const joint=key==='iliopsoas'?'Common iliopsoas tendon':'Clavicular intersection';
-    $('extraRoute').textContent=start+' → '+(part.to?readable(part.to):joint);
+    if(part.name==='Psoas major')start='L2 anchor';
+    $('extraRoute').textContent=(partSite(part.name)?'Model · ':'')+start+' → '+(part.to?readable(part.to):joint);
    }
    if(card){
-    $('extraStart').textContent=card[1];$('extraEnd').textContent=card[2];$('extraRef').href=card[4]||chapters[9];
+    const site=part&&partSite(part.name);
+    $('extraStart').textContent=site?.origin||card[1];$('extraEnd').textContent=card[2];$('extraRef').href=card[4]||chapters[9];
    }
-   $('labCaption').textContent=(side==='L'?'Left':'Right')+' · '+(component.value||card?.[0]||region.selectedOptions[0].text)+' · Estimate';
+   const title=teres.visible?shoulderLayer.selectedOptions[0].text:component.value||card?.[0]||region.selectedOptions[0].text;
+   $('labCaption').textContent=(side==='L'?'Left':'Right')+' · '+title+' · Estimate';
    if(refit)frameGirdle();else{drawGirdleBones();mark();}
   }
   function chooseGroup(){
@@ -2874,6 +2945,7 @@ function prepareSurface(mesh,bone,tendon){
   }
   function openGirdle(){
    if(!extraParts.length){
+    girdle.add(teres);
     extraParts=girdleModel(meshes);
     for(const r of extraParts){
      r.mesh=new THREE.Group();r.mesh.name=r.key;girdle.add(r.mesh);
@@ -2905,6 +2977,16 @@ function prepareSurface(mesh,bone,tendon){
   }
   $('extraFore').onclick=()=>example('fore');
   $('extraHind').onclick=()=>example('hind');
+  shoulderLayer.onchange=()=>drawGirdle(false);
+  function compareShoulder(insertion){
+   shoulderLayer.value='both';tissue.value='intact';fascia.checked=false;
+   $('extraBones').value='ends';drawGirdle(false);
+   if(insertion)return frameGirdle(1);
+   const box=new THREE.Box3().setFromObject(teres,true);
+   focus(box.getCenter(V3()),box.getSize(V3()).length()*1.15,laterality.value);
+  }
+  $('shoulderCourse').onclick=()=>compareShoulder(false);
+  $('shoulderEnds').onclick=()=>compareShoulder(true);
   region.onchange=chooseRegion;muscle.onchange=chooseGroup;
   component.onchange=laterality.onchange=drawGirdle;
   $('extraBones').onchange=$('extraTrace').onchange=tissue.onchange=fascia.onchange=()=>drawGirdle(false);
@@ -3248,8 +3330,18 @@ function prepareSurface(mesh,bone,tendon){
   let groups,assessCurrent,assessmentTarget,unsaved=false,editing=false,loading=false;
   const assessmentName=key=>readable(key.replace(/^m_/,'').replace(/_([LR]) \/ /,(_,s)=>s==='L'?' (left) / ':' (right) / ')).replace(' / start',' · start').replace(' / end',' · end');
   // Reference links are prompts for comparison. Never prefill evidence or a decision.
+  function partSite(name){
+   const key=stem(name).replace(/^m_/,'').toLowerCase().replace(/[ _]/g,'-');
+   return canineSites[key==='latissimus-dors'?'latissimus-dorsi':key];
+  }
   function referenceFor(row){
    const name=row.surface;
+   const site=partSite(row.part||name);
+   if(site){
+    if(row.end===0)return [site.origin+'. Check the attachment area beyond the modeled anchor.',site.originRef];
+    const origin=row.end===1?'':site.origin+' → ';
+    return [origin+site.insertion+'. '+site.check,site.reference];
+   }
    if(/gastrocnemius-common-trunk|superficial-digital-flexor-wrap/.test(name))
     return ['Check whether the superficial flexor and gastrocnemius are distinct at the same level. Greyhound ultrasound found 2.4–3.2 mm thickness at mid-tendon. Match the plane and account for size.', 'https://pubmed.ncbi.nlm.nih.gov/16229435/'];
    if(name.includes('patellar-ligament'))
@@ -3840,6 +3932,13 @@ function prepareSurface(mesh,bone,tendon){
 <div><label for="extraSide">Side</label><select id="extraSide"><option value="L">Left</option><option value="R">Right</option></select></div>
 </div>
 <label for="extraMuscle">Muscle group</label><select id="extraMuscle"></select>
+<div id="shoulderCompare" hidden>
+<div class="rowLab"><button id="shoulderCourse">Compare muscles</button><button id="shoulderEnds">Compare insertions</button></div>
+<label for="shoulderLayer">Shoulder layers</label>
+<select id="shoulderLayer"><option value="latissimus">Latissimus dorsi</option><option value="both">Latissimus dorsi and teres major</option><option value="teres">Teres major</option><option value="minor">Teres minor</option></select>
+<small>Switch layers at the same angle. <span class="key" style="background:#00877d"></span>Teres major shares the medial insertion with latissimus. Their modeled ends are separate. <span class="key" style="background:#77449d"></span>Teres minor inserts laterally.</small>
+<p id="minorCaution" hidden>The purple candidate needs review. Check the broad scapular origin and the level of its separate humeral attachment.</p>
+</div>
 <div id="extraPicker"><label for="extraPart">Trace a part</label><select id="extraPart"></select></div>
 <label for="extraBones">Skeleton</label>
 <select id="extraBones"><option value="auto">Auto · hide bones at small junctions</option><option value="all">Regional bones</option><option value="ends">Attachment bones only</option><option value="off">Hide bones</option></select>
@@ -3855,7 +3954,7 @@ function prepareSurface(mesh,bone,tendon){
 <p id="extraDetail" role="status"></p>
 <small id="extraShape" hidden>MusculoskeletalDog proportions fitted to this atlas. The junction is estimated.</small>
 <div class="rowLab"><button id="extraOrigin">Zoom to start</button><button id="extraInsertion">Zoom to end</button></div>
-<dl><dt>Group origins</dt><dd id="extraStart"></dd><dt>Group insertion</dt><dd id="extraEnd"></dd></dl>
+<dl><dt>Origin</dt><dd id="extraStart"></dd><dt>Group insertion</dt><dd id="extraEnd"></dd></dl>
 <a id="extraRef" target="_blank" rel="noopener">Anatomy reference</a>
 </div>
 <p id="extraNote"></p>
@@ -3904,7 +4003,11 @@ function prepareSurface(mesh,bone,tendon){
 <div id="photoArea" hidden><select aria-label="Photo" id="photoList"></select>
 <img id="labPhoto" style="width:100%" alt="Local specimen reference"><button id="clearPhoto">Clear</button></div>
 <small id="photoStatus" role="status"></small></details>
-<div id="reading"><dl id="fields"></dl><a id="chapter" target="_blank" rel="noopener"></a></div>
+<div id="reading"><dl id="fields"></dl><a id="chapter" target="_blank" rel="noopener"></a>
+<div id="siteReading" hidden><p id="siteCheck"></p>
+<p><a id="siteBook" href="https://shop.elsevier.com/books/guide-to-the-dissection-of-the-dog/evans/978-0-323-39165-8" target="_blank" rel="noopener"></a></p>
+<a id="siteOrigin" target="_blank" rel="noopener">Origin reference ↗</a>
+<a id="siteEnd" target="_blank" rel="noopener">Insertion reference ↗</a></div></div>
 <small id="labNote">Independent anatomical confirmation pending. For study and model review only.</small>
 </aside></main></dialog>
 )---"),
