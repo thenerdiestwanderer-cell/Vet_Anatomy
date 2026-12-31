@@ -51,6 +51,10 @@ with sync_playwright() as pw, TemporaryDirectory() as folder:
     for group, cases in {
         'Atlas': [('dog_muscular_teres-major_candidate', 'caudal border', '__unknown__'),
                   ('dog_muscular_teres-minor_candidate', 'infraglenoid', '__unknown__'),
+                  ('dog_muscular_extensor-digitorum-lateralis-thoracic_candidate', 'digits III–V', '__unknown__-2'),
+                  ('dog_muscular_abductor-digiti-I-longus_candidate', 'metacarpal I', '__unknown__-2'),
+                  ('dog_muscular_ulnaris-lateralis_candidate', 'accessory carpal', '__unknown__-2'),
+                  ('dog_muscular_flexor-carpi-radialis_candidate', 'palmar bases', '__unknown__-2'),
                   ('dog_muscular_iliopsoas', 'L2 and L3', 'ajvr.25.11.0404'),
                   ('dog_muscular_latissimus-dorsi', 'teres major tuberosity', '__unknown__')],
         'Movement': [('m_latissimus_dors', 'teres major tuberosity', '__unknown__'),
@@ -151,7 +155,7 @@ with sync_playwright() as pw, TemporaryDirectory() as folder:
           return items.length;
         }""")
         print(group, totals[group], 'selectable')
-    assert list(totals.values()) == [256, 106, 24, 132, 68, 425]
+    assert list(totals.values()) == [264, 132, 32, 132, 68, 425]
     page.set_viewport_size({'width': 390, 'height': 844})
     page.select_option('#assessGroup', 'Interfaces')
     page.click('#assessTotals summary')

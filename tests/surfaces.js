@@ -7,7 +7,7 @@ window.runChecks = async () => {
     sources.push({group, name, mesh});
   }
   const material = new THREE.MeshBasicMaterial({color:0xffffff, side:THREE.DoubleSide});
-  if (!$('pawPreview').checked || !$('hindPreview').checked || paws.size!==24) throw Error('Missing paw preview');
+  if (!$('pawPreview').checked || !$('hindPreview').checked || paws.size!==32) throw Error('Missing paw preview');
   for (const [key,paw] of paws) {
     const m=layers.get('muscular').groups.get(key)[0];
     if (m.geometry!==paw.combined) throw Error('Original strand visible '+key);
@@ -29,7 +29,7 @@ window.runChecks = async () => {
     for (const mesh of meshes) {
       mesh.updateWorldMatrix(true,false);
       const group = mesh.userData.experimentalCct ? 'Calcaneal' :
-                    mesh.userData.experimentalShoulder ? 'Shoulder' : 'Atlas';
+                    mesh.userData.experimentalShoulder ? 'Shoulder' : mesh.userData.forearmFit ? 'Forearm belly' : 'Atlas';
       collect(group, name, mesh.geometry, mesh.matrixWorld);
     }
   }
@@ -47,7 +47,6 @@ window.runChecks = async () => {
     if(r.belly){
       collect('Muscle belly',r.key,r.belly);
       collect('Connective tissue',r.key,r.connective);
-      collect('Fascial cover',r.key,r.cover);
     }
   }
   $('candidate').click();
@@ -128,7 +127,7 @@ window.runChecks = async () => {
   }
   gpu.setRenderTarget(null);
   target.dispose();material.dispose();gpu.dispose();
-  for(const [group,n] of Object.entries({Atlas:115,Shoulder:6,Calcaneal:20,Attachments:106,Extrinsic:68,'Muscle belly':66,'Connective tissue':66,'Fascial cover':66,Forepaw:6,Hind:20,HeelFit:6,Preview:12,MusculoskeletalDog:262,Greyhound:3})){
+  for(const [group,n] of Object.entries({Atlas:115,Shoulder:6,Calcaneal:20,Attachments:132,Extrinsic:68,'Muscle belly':66,'Connective tissue':66,'Forearm belly':8,Forepaw:14,Hind:20,HeelFit:6,Preview:12,MusculoskeletalDog:262,Greyhound:3})){
     if(rows.filter(r=>r.group===group).length!==n)throw Error('Incomplete '+group+' inventory');
   }
   return rows;

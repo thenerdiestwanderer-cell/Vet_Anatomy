@@ -46,6 +46,9 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda exc: errors.append(str(exc)))
     page.on('request', lambda req: requests.append(req.url))
     page.goto(url)
+    expect(page.locator('#categories label')).to_have_count(2)
+    expect(page.locator('#categories')).to_contain_text('Sesamoid bones')
+    assert page.evaluate('Object.keys(window.vetAvailable)') == ['muscular']
     pick = page.locator('#labPick')
     page.click('#openTendons')
     expect(page.locator('#labExtrinsic')).to_be_visible()
@@ -113,7 +116,7 @@ with sync_playwright() as pw:
             page.click('#extraProximal')
             page.click('#extraDistal')
             expect(page.locator('#extraDetail')).to_contain_text('mm')
-            page.check('#extraFascia')
+            expect(page.locator('#extraFascia')).to_have_count(0)
             views = []
             for layer in ['intact', 'inside', 'tendon', 'belly']:
                 page.select_option('#extraTissue', layer)
@@ -122,7 +125,6 @@ with sync_playwright() as pw:
                 views.append((out / (name + '.png')).read_bytes())
             assert len(set(views)) == 4
             page.select_option('#extraTissue', 'intact')
-            page.uncheck('#extraFascia')
             page.select_option('#extraBones', 'ends')
             page.click('#extraOrigin')
             page.click('#extraInsertion')
@@ -138,7 +140,7 @@ with sync_playwright() as pw:
     expect(page.locator('#rigStatus')).to_contain_text('Movement unavailable')
     mode('Review')
     expect(pick).to_have_value('dog_muscular_biceps-brachii_L')
-    for region, count in [('flexors', 4), ('triceps', 4), ('quadriceps', 6), ('heel', 6), ('paw', 7), ('hind', 17)]:
+    for region, count in [('flexors', 4), ('triceps', 4), ('quadriceps', 6), ('heel', 6), ('paw', 15), ('hind', 17)]:
         for side in ['R', 'L']:
             page.select_option('#attachments', f'{region}_{side}')
             expect(page.locator('#slip option')).to_have_count(count + 1)
@@ -146,6 +148,13 @@ with sync_playwright() as pw:
             page.select_option('#slip', index=count)
             assert pick.input_value().endswith('_' + side)
             if region == 'paw':
+                page.select_option('#slip', f'paw_abductor-MC-I_{side}')
+                expect(page.locator('#attachmentDetail')).to_contain_text('base of metacarpal I')
+                page.click('#focusFoot')
+                capture('dewclaw-' + side)
+                page.select_option('#slip', f'paw_lateral-digital-extensor-IV_{side}')
+                expect(page.locator('#attachmentDetail')).to_contain_text('joins')
+                page.select_option('#slip', f'paw_common-digital-extensor-V_{side}')
                 page.click('#focusFoot')
                 capture('digit-v-' + side)
                 page.click('#labFrame')
@@ -168,7 +177,7 @@ with sync_playwright() as pw:
     expect(page.locator('#slip')).to_have_value('paw_common-digital-extensor-II_L')
     page.click('#focusBand')
     expect(page.locator('#attachments')).to_have_value('rootsFore_L')
-    for region, count in [('rootsFore', 4), ('rootsHind', 11)]:
+    for region, count in [('rootsFore', 9), ('rootsHind', 11)]:
         for side in 'LR':
             page.select_option('#attachments', region + '_' + side)
             expect(page.locator('#slip option')).to_have_count(count)

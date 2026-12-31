@@ -29,7 +29,7 @@ window.testLab = async ({seed, names, cases}) => {
   const keys=[...meshes.keys()],soft=keys.filter(k=>k.startsWith('dog_muscular_'));
   const fibers=soft.filter(k=>meshes.get(k).userData.fiber);
   const candidate=soft.filter(k=>k.includes('_candidate_'));
-  check(soft.length===141&&keys.length===256&&candidate.length===26,'inventory');
+  check(soft.length===149&&keys.length===264&&candidate.length===34,'inventory');
   check(soft.every(k=>description(k)&&expectedKeys().includes(k)),'study coverage');
   check(fibers.length>0,'fiber data unavailable');
   for(const k of soft){
@@ -54,7 +54,62 @@ window.testLab = async ({seed, names, cases}) => {
       if(!r.existing)r.geometry.dispose();
     }
   }
-  check(rims.length===206,'terminal rings');
+  check(rims.length===258,'terminal rings');
+  // Check arrangement in the actual fitted mesh, not just the path names.
+  for(const side of ['L','R']){
+    const paths=attachmentPlan(meshes,'paw',side);
+    const ringAt=(name,height)=>{
+      const r=paths.find(row=>row.name===name),pos=r.geometry.attributes.position;
+      let closest;
+      for(let i=0;i<pos.count;i+=r.ring){
+        const center=V3();
+        for(let j=0;j<r.ring;j++)center.add(V3().fromBufferAttribute(pos,i+j));
+        center.multiplyScalar(1000/r.ring);
+        if(!closest||Math.abs(center.y-height)<Math.abs(closest.y-height))closest=center;
+      }
+      check(Math.abs(closest.y-height)<2,'missing section '+name);
+      return closest;
+    };
+    // The four slips stay lateral to ECR in the wrist and fan out over the paw.
+    const bundle=y=>['II','III','IV','V'].map(d=>Math.abs(ringAt('common-digital-extensor-'+d,y).x));
+    const wrist=bundle(88),paw=bundle(42);
+    for(const row of [wrist,paw])check(row.every((x,i)=>!i||x>row[i-1]),'digital slip order '+side);
+    check(wrist[0]>Math.abs(ringAt('radial-extensor-MC-III',88).x)&&
+      wrist[3]-wrist[0]<.4*(paw[3]-paw[0]),'premature extensor spread '+side);
+    // Bracket the actual oblique crossing instead of prescribing a single
+    // height. The abductor must pass superficial to both radial tendons.
+    for(const digit of ['II','III']){
+      const separation=y=>{
+        const a=ringAt('abductor-MC-I',y),b=ringAt('radial-extensor-MC-'+digit,y);
+        return {lateral:Math.abs(a.x)-Math.abs(b.x),superficial:b.z-a.z};
+      };
+      let prev=separation(110),crossings=0;
+      for(let y=109;y>=90;y--){
+        const next=separation(y);
+        if(prev.lateral>0&&next.lateral<=0){
+          check(Math.min(prev.superficial,next.superficial)>0,'abductor depth '+side+digit);
+          crossings++;
+        }
+        prev=next;
+      }
+      check(crossings===1,'abductor crossing '+side+digit);
+    }
+    for(const path of paths)path.geometry.dispose();
+    const bones=[...meshes].filter(([key])=>key.startsWith('dog_skeletal_')&&key.endsWith('_'+side))
+      .map(([key,m])=>[key,auditGeometry(m,MeshBVH)]);
+    const biceps=auditGeometry(meshes.get('dog_muscular_biceps-brachii_'+side),MeshBVH);
+    const previous=[['biceps brachii',biceps]];
+    for(const [key,paw] of paws){
+      if(paw.region!=='paw'||!key.endsWith('_'+side))continue;
+      const belly=auditGeometry(paw.origins[0].stump,MeshBVH);
+      if(meshes.get(key).userData.forearmFit){
+        for(const [name,part] of [...bones,...previous])
+          check(!contact(belly,part),'belly crossing '+key+' '+name);
+      }
+      previous.push([key,belly]);
+    }
+    for(const [,part] of [...bones,...previous])part.dispose();
+  }
   // A correct count or zero group distance alone cannot detect a wrong toe.
   // Compare each fitted component's bounding center with the measured atlas.
   const centers={II:[60.8,18.5,228],III:[65.7,4.1,230],IV:[74.5,8,229],V:[79.5,8,207]};
@@ -83,6 +138,11 @@ window.testLab = async ({seed, names, cases}) => {
     for(const r of paw.branches){
       if(!r.toe)continue;
       const fore=paw.region==='paw',toe=r.name.split('-').pop();
+      if(fore&&toe==='I'){
+        const c=worldSurface(r.toe).box.getCenter(V3()).multiplyScalar(1000);
+        check(Math.abs(Math.abs(c.x)-62.5)<1&&Math.abs(c.y-64.8)<1&&Math.abs(c.z+178)<1,'wrong MC I '+r.key);
+        continue;
+      }
       const targets=fore?centers:r.name.startsWith('superficial')?middle:distal;
       const [x,y,z]=targets[toe];
       const c=worldSurface(r.toe).box.getCenter(V3()).multiplyScalar(1000);
@@ -94,7 +154,7 @@ window.testLab = async ({seed, names, cases}) => {
   for(const side of ['L','R']){
     const key='dog_muscular_extensor-digitorum-communis_'+side,m=meshes.get(key);
     pick.value=key;pick.onchange();
-    check(m.geometry===paws.get(key).proximal&&links.children.length===7,'forepaw display');
+    check(m.geometry===paws.get(key).proximal&&links.children.length===15,'forepaw display');
     $('showLinks').click();
     check(m.geometry===m.userData.source&&links.children.every(x=>!x.visible),'restore original paw');
     $('showLinks').click();
@@ -112,7 +172,7 @@ window.testLab = async ({seed, names, cases}) => {
   }
   for(const side of ['L','R'])for(const region of ['rootsFore','rootsHind']){
     attachments.value=region+'_'+side;attachments.onchange();
-    check(routes.length===(region==='rootsFore'?4:11),'origin count');
+    check(routes.length===(region==='rootsFore'?9:11),'origin count');
     for(const r of routes){
       slip.value=r.key;selectSlip();
       const m=meshes.get(r.from);
@@ -280,7 +340,7 @@ window.testLab = async ({seed, names, cases}) => {
   }
   // Verify the report on damaged copies, with no changes to the visible anatomy.
   const broken=extraParts.filter(r=>r.side==='R'&&r.group==='iliopsoas')
-    .map(r=>({...r,geometry:r.geometry.clone(),trace:null,cover:null,
+    .map(r=>({...r,geometry:r.geometry.clone(),trace:null,
       belly:r.belly?.clone(),connective:r.connective?.clone()}));
   const boneIndex=new Map(broken.flatMap(r=>[r.from,r.to]).filter(Boolean)
     .map(k=>[k,auditGeometry(meshes.get(k),MeshBVH)]));
@@ -348,8 +408,8 @@ window.testLab = async ({seed, names, cases}) => {
     const id=sample(Object.keys(counts)),side=sample(['L','R']),aspect=.45+random()*1.95;
     const boneMode=sample(['all','ends','off']),trace=random()<.5,which=sample([0,1]);
     const part=Math.floor(random()*(counts[id]+1));
-    const layer=sample(['intact','inside','tendon','belly']),covered=random()<.5;
-    tissue.value=layer;fascia.checked=covered;
+    const layer=sample(['intact','inside','tendon','belly']);
+    tissue.value=layer;
     region.value=front?'fore':'hind';laterality.value=side;chooseRegion();
     camera.aspect=aspect;camera.updateProjectionMatrix();
     muscle.value=id;chooseGroup();
@@ -365,7 +425,7 @@ window.testLab = async ({seed, names, cases}) => {
       check(r.group===id&&r.side===side&&r.trace.visible===(trace&&!!r.belly),'side or trace '+r.key);
       if(part)check(r.name===component.value||(includeTendon&&!r.belly),'part mismatch');
       if(r.belly){
-        check(r.outer.visible===(layer==='intact')&&r.fascia.visible===(covered&&layer==='intact'),'cover '+r.key);
+        check(r.outer.visible===(layer==='intact')&&!r.cover,'outer surface '+r.key);
         check(r.body.visible===(layer==='belly'||layer==='inside'),'belly '+r.key);
         check(r.tip.visible===(layer==='tendon'||layer==='inside'),'tendon '+r.key);
       }

@@ -27,10 +27,10 @@ def check_attachments(report):
     scan = report['attachments']
     assert not scan['errors'], scan['errors']
     paths = scan['rows']
-    assert len(paths) == 118
+    assert len(paths) == 144
     assert sum(r['existing'] for r in paths.values()) == 12
-    assert sum(r['startMm'] is not None for r in paths.values()) == 102
-    assert sum(r['endMm'] is not None for r in paths.values()) == 104
+    assert sum(r['startMm'] is not None for r in paths.values()) == 128
+    assert sum(r['endMm'] is not None for r in paths.values()) == 130
     assert sum(r['junctionMm'] is not None for r in paths.values()) == 14
     for key, row in paths.items():
         assert row['status'] == 'Unconfirmed' and not row['manual']
@@ -49,12 +49,19 @@ def check_attachments(report):
         'flexor-digitorum-profundus-pelvic_medial': ['tibia'], 'flexor-digitorum-superficialis-pelvic': ['femur'],
         'gastrocnemius_lateral': ['femur'], 'gastrocnemius_medial': ['femur']
     }
-    assert len(report['junctions']) == 24
+    forearm = {
+        'extensor-digitorum-lateralis-thoracic': ['humerus'],
+        'abductor-digiti-I-longus': ['ulna'], 'ulnaris-lateralis': ['humerus'],
+        'flexor-carpi-radialis': ['humerus', 'radius'],
+    }
+    origins.update(forearm)
+    assert len(report['junctions']) == 32
     heels = [band for band in report['junctions'].values() if 'heelPart' in band]
     assert len(heels) == 6 and all(0 <= band['rimGapMm'] <= .05 for band in heels)
     for side in 'LR':
         for name, bones in origins.items():
-            source = f'dog_muscular_{name}_{side}'
+            suffix = '_candidate' if name in forearm else ''
+            source = f'dog_muscular_{name}{suffix}_{side}'
             band = report['junctions'][source]
             assert band['status'] == 'Unconfirmed' and band['contourSegments'] >= 8
             assert all(110 < level < 230 for level in band['levelsMm'])
@@ -81,6 +88,33 @@ def check_attachments(report):
             assert row['from'] == f'dog_muscular_{muscle}_{side}'
             assert row['to'] == f'dog_skeletal_{bone}_{side}'
             assert row['startMm'] is not None and row['endMm'] is not None
+        def front(name):
+            return paths[f'paw_{name}_{side}']
+
+        for digit in ['III', 'IV', 'V']:
+            lateral = front('lateral-digital-extensor-' + digit)
+            assert lateral['from'] == f'dog_muscular_extensor-digitorum-lateralis-thoracic_candidate_{side}'
+            assert lateral['to'] == f'paw_common-digital-extensor-{digit}_{side}'
+            if digit != 'IV':
+                assert lateral['startPath'] == f'paw_lateral-digital-extensor-IV_{side}'
+        for branch, muscle, target in [
+            ('abductor-MC-I', 'abductor-digiti-I-longus', 'metacarpus'),
+            ('ulnaris-lateralis-MC-V', 'ulnaris-lateralis', 'metacarpus'),
+            ('ulnaris-lateralis-accessory-carpal', 'ulnaris-lateralis', 'carpus'),
+            ('radial-flexor-MC-II', 'flexor-carpi-radialis', 'metacarpus'),
+            ('radial-flexor-MC-III', 'flexor-carpi-radialis', 'metacarpus'),
+        ]:
+            row = front(branch)
+            assert row['from'] == f'dog_muscular_{muscle}_candidate_{side}'
+            assert row['to'] == f'dog_skeletal_{target}_{side}'
+        assert front('ulnaris-lateralis-accessory-carpal')['startPath'] == f'paw_ulnaris-lateralis-MC-V_{side}'
+        assert front('radial-flexor-MC-II')['startPath'] == f'paw_radial-flexor-MC-III_{side}'
+        x, y, z = front('abductor-MC-I')['landmarkMm']
+        assert 60 < abs(x) < 66 and 69 < y < 75 and -183 < z < -173
+        for digit in ['II', 'III']:
+            flex = front('radial-flexor-MC-' + digit)['landmarkMm']
+            ext = front('radial-extensor-MC-' + digit)['landmarkMm']
+            assert flex[2] > ext[2] + 3
         a, b = [paths[f'paw_radial-extensor-MC-{n}_{side}']['landmarkMm'] for n in ['II', 'III']]
         assert abs(a[0]) + 3 < abs(b[0]) and all(63 < p[1] < 70 for p in [a, b])
         def hind(name):
@@ -256,7 +290,7 @@ if __name__ == '__main__':
                 page.click('#saveScan')
             download.value.save_as(out / 'review.json')
             report = json.loads((out / 'review.json').read_text())
-            assert len(report['rows']) == 256 and not report['missing']
+            assert len(report['rows']) == 264 and not report['missing']
             print(page.inner_text('#scanState'))
             check_attachments(report)
             check_extrinsic(report)

@@ -1,7 +1,7 @@
 // Run 100 independent select, focus, isolate, hide and restore scenarios per region.
 window.runChecks = async () => {
-  const expected = {all:119,obturators:4,hindlimb:60,hip:18,thigh:24,crus:18,
-                    calcaneal:10,forelimb:46,shoulder:30,arm:10,forearm:6};
+  const expected = {all:127,obturators:4,hindlimb:60,hip:18,thigh:24,crus:18,
+                    calcaneal:10,forelimb:54,shoulder:30,arm:10,forearm:14};
   const rows=[], meshes=[...layers.get('muscular').groups.values()].flat();
   const optionKeys = id=>[...$(id).options].map(o=>o.value).filter(Boolean);
   const set = (id,value)=>{
@@ -87,7 +87,7 @@ window.runChecks = async () => {
     rows.push({group,passed:cases-errors.length,failed:errors.length,errors});
     await new Promise(resolve=>setTimeout(resolve,0));
   }
-  if(!rows.some(r=>r.failed))check(all.size===119,'Missing muscle identity');
+  if(!rows.some(r=>r.failed))check(all.size===127,'Missing muscle identity');
   console.log('QA '+all.size+' display identities exercised successfully');
   return rows;
 };
