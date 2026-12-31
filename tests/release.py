@@ -27,10 +27,10 @@ def check_attachments(report):
     scan = report['attachments']
     assert not scan['errors'], scan['errors']
     paths = scan['rows']
-    assert len(paths) == 54
+    assert len(paths) == 88
     assert sum(r['existing'] for r in paths.values()) == 12
-    assert sum(r['startMm'] is not None for r in paths.values()) == 38
-    assert sum(r['endMm'] is not None for r in paths.values()) == 40
+    assert sum(r['startMm'] is not None for r in paths.values()) == 72
+    assert sum(r['endMm'] is not None for r in paths.values()) == 74
     assert sum(r['junctionMm'] is not None for r in paths.values()) == 14
     for key, row in paths.items():
         assert row['status'] == 'Unconfirmed' and not row['manual']
@@ -56,6 +56,29 @@ def check_attachments(report):
             assert row['startMm'] is not None and row['endMm'] is not None
         a, b = [paths[f'paw_radial-extensor-MC-{n}_{side}']['landmarkMm'] for n in ['II', 'III']]
         assert abs(a[0]) + 3 < abs(b[0]) and all(63 < p[1] < 70 for p in [a, b])
+        def hind(name):
+            return paths[f'hind_{name}_{side}']
+
+        for family, muscle in [('long-digital-extensor', 'extensor-digitorum-longus'),
+                               ('deep-flexor', 'flexor-digitorum-profundus-pelvic_lateral'),
+                               ('superficial-flexor', 'flexor-digitorum-superficialis-pelvic')]:
+            for digit in ['II', 'III', 'IV', 'V']:
+                row = hind(f'{family}-{digit}')
+                assert row['from'] == f'dog_muscular_{muscle}_{side}'
+                assert row['to'] == f'dog_skeletal_phalanges-pelvic_{side}'
+                if digit != 'III':
+                    assert row['startPath'] == f'hind_{family}-III_{side}'
+        assert hind('superficial-flexor-III')['startPath'].endswith(f'flexor-wrap_candidate_{side}')
+        assert hind('medial-deep-flexor')['to'] == f'hind_deep-flexor-III_{side}'
+        assert hind('lateral-digital-extensor')['to'] == f'hind_long-digital-extensor-V_{side}'
+        assert hind('cranial-tibial')['to'] == hind('fibularis-longus-plantar')['to'] == f'dog_skeletal_metatarsus_{side}'
+        assert hind('fibularis-longus-tarsal')['to'] == f'dog_skeletal_tarsus_{side}'
+        assert hind('fibularis-longus-tarsal')['startPath'] == f'hind_fibularis-longus-plantar_{side}'
+        # The grouped fifth digit cannot distinguish P2 from P3 by component alone.
+        for digit in ['II', 'III', 'IV', 'V']:
+            ext, deep, shallow = [hind(f'{f}-{digit}')['landmarkMm']
+                                  for f in ['long-digital-extensor', 'deep-flexor', 'superficial-flexor']]
+            assert ext[1] > deep[1] + 4 and shallow[2] > max(ext[2], deep[2]) + 4
         for muscle in ['biceps-brachii', 'brachialis']:
             for branch, bone in [('radial', 'radius'), ('ulnar', 'ulna')]:
                 r = paths[f'flexors_{muscle}-{branch}_{side}']

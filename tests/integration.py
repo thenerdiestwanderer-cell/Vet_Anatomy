@@ -70,7 +70,7 @@ with sync_playwright() as pw:
     expect(page.locator('#rigStatus')).to_contain_text('Movement unavailable')
     mode('Review')
     expect(pick).to_have_value('dog_muscular_biceps-brachii_L')
-    for region, count in [('flexors', 4), ('triceps', 4), ('quadriceps', 6), ('heel', 6), ('paw', 7)]:
+    for region, count in [('flexors', 4), ('triceps', 4), ('quadriceps', 6), ('heel', 6), ('paw', 7), ('hind', 17)]:
         for side in ['R', 'L']:
             page.select_option('#attachments', f'{region}_{side}')
             expect(page.locator('#slip option')).to_have_count(count + 1)
@@ -81,6 +81,16 @@ with sync_playwright() as pw:
                 page.click('#focusFoot')
                 capture('digit-v-' + side)
                 page.click('#labFrame')
+            if region == 'hind':
+                page.select_option('#slip', f'hind_superficial-flexor-V_{side}')
+                expect(page.locator('#hindFace')).to_have_value('plantar')
+                expect(page.locator('#attachmentDetail')).to_contain_text('middle phalanx region')
+                page.click('#focusFoot')
+                capture('hind-plantar-v-' + side)
+                page.select_option('#hindFace', 'dorsal')
+                page.select_option('#slip', f'hind_long-digital-extensor-II_{side}')
+                expect(page.locator('#attachmentDetail')).to_contain_text('distal phalanx')
+                capture('hind-dorsal-' + side)
             page.uncheck('#showLinks')
             expect(page.locator('#labCaption')).to_contain_text('Original surfaces')
             page.check('#showLinks')
@@ -97,7 +107,7 @@ with sync_playwright() as pw:
     mode('Move')
     expect(page.locator('#attachments')).to_have_value('')
     expect(page.locator('#attachmentPanel')).to_be_hidden()
-    print('All ten attachment views and overlay cleanup passed')
+    print('All twelve attachment views and overlay cleanup passed')
     expect(page.locator('#joint')).to_have_value('elbow_L', timeout=180000)
     page.click('#focusJoint')
     page.locator('#bend').press('Home')

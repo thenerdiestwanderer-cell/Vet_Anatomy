@@ -7,13 +7,19 @@ window.runChecks = async () => {
     sources.push({group, name, mesh});
   }
   const material = new THREE.MeshBasicMaterial({color:0xffffff, side:THREE.DoubleSide});
-  if (!$('pawPreview').checked || paws.size!==6) throw Error('Missing carpus preview');
+  if (!$('pawPreview').checked || !$('hindPreview').checked || paws.size!==20) throw Error('Missing paw preview');
   for (const [key,paw] of paws) {
     const m=layers.get('muscular').groups.get(key)[0];
     if (m.geometry!==paw.combined) throw Error('Original strand visible '+key);
-    collect('Forepaw',key,m.geometry,m.matrixWorld);
+    collect(paw.region==='paw'?'Forepaw':'Hind',key,m.geometry,m.matrixWorld);
+    if(paw.tail){
+      const tail=layers.get('muscular').groups.get(plantarPart+key.slice(-1))[0];
+      if(tail.geometry!==paw.tail||tail.geometry===tail.userData.baseGeometry)throw Error('Stale plantar continuation');
+      collect('Hind',tail.name,tail.geometry,tail.matrixWorld);
+    }
   }
   $('pawPreview').click();
+  $('hindPreview').click();
   for (const [name, meshes] of layers.get('muscular').groups) {
     for (const mesh of meshes) {
       mesh.updateWorldMatrix(true,false);
@@ -27,7 +33,7 @@ window.runChecks = async () => {
     for (const [key,[m]] of layers.get(layer).groups) rest.set(key,m);
   }
   for (const side of ['L','R']) {
-    for (const region of ['flexors','triceps','quadriceps','paw']) {
+    for (const region of ['flexors','triceps','quadriceps','paw','hind']) {
       for (const r of attachmentPlan(rest,region,side)) collect('Attachments',r.key,r.geometry);
     }
   }
@@ -109,7 +115,7 @@ window.runChecks = async () => {
   }
   gpu.setRenderTarget(null);
   target.dispose();material.dispose();gpu.dispose();
-  for(const [group,n] of Object.entries({Atlas:115,Shoulder:6,Calcaneal:20,Attachments:42,Forepaw:6,Preview:12,MusculoskeletalDog:262,Greyhound:3})){
+  for(const [group,n] of Object.entries({Atlas:115,Shoulder:6,Calcaneal:20,Attachments:76,Forepaw:6,Hind:16,Preview:12,MusculoskeletalDog:262,Greyhound:3})){
     if(rows.filter(r=>r.group===group).length!==n)throw Error('Incomplete '+group+' inventory');
   }
   return rows;

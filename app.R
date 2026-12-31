@@ -447,28 +447,133 @@ local({
  }
  // A distance to the whole phalanges mesh can silently select another toe.
  // Trace each disconnected piece from a distal seed, then project only onto it.
- function toeSurface(surface,tip){
+ function connectedVertices(surface,seed){
   const {mesh,pts}=surface,idx=mesh.geometry.index;
-  let seed=0;
   const neighbors=pts.map(()=>[]);
-  for(let i=0;i<pts.length;i++)if(pts[i].distanceToSquared(tip)<pts[seed].distanceToSquared(tip))seed=i;
-  if(pts[seed].distanceTo(tip)>.002)throw Error('Unrecognized digital tip');
   for(let i=0;i<idx.count;i+=3){
    const a=idx.getX(i),b=idx.getX(i+1),c=idx.getX(i+2);
    neighbors[a].push(b,c);neighbors[b].push(c,a);neighbors[c].push(a,b);
   }
   const component=new Set([seed]);
   for(const i of component)for(const j of neighbors[i])component.add(j);
+  return component;
+ }
+ function toeSurface(surface,tip,limit=.021){
+  const {mesh,pts}=surface,idx=mesh.geometry.index;
+  let seed=0;
+  for(let i=0;i<pts.length;i++)if(pts[i].distanceToSquared(tip)<pts[seed].distanceToSquared(tip))seed=i;
+  if(pts[seed].distanceTo(tip)>.002)throw Error('Unrecognized digital tip');
+  const component=connectedVertices(surface,seed);
   const faces=[],others=[];
   for(let i=0;i<idx.count;i+=3){
    const list=component.has(idx.getX(i))?faces:others;
    for(let j=0;j<3;j++)list.push(pts[idx.getX(i+j)]);
   }
   const part=worldSurface(new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(faces),pawMaterial));
-  if(part.box.getSize(V3()).length()>.021)throw Error('Digital bones are fused');
+  if(part.box.getSize(V3()).length()>limit)throw Error('Digital bones are fused');
   part.component=Math.min(...component);
   part.others=new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(others),pawMaterial);
   return part;
+ }
+ // Rest-pose estimates for the pinned Vet Atlas meshes. Coordinates are in
+ // mm. Each side uses its own muscle surfaces and toe components.
+ function hindPlan(meshes,side){
+  const paths=[],sign=side==='L'?-1:1;
+  const mm=([x,y,z])=>new THREE.Vector3(sign*x,y,z).multiplyScalar(.001);
+  const muscle=id=>'dog_muscular_'+id+'_'+side;
+  const bone=id=>'dog_skeletal_'+id+'_'+side;
+  const surfaces=new Map();
+  function surface(key){
+   if(!meshes.has(key))throw Error('Missing '+readable(key));
+   if(!surfaces.has(key))surfaces.set(key,worldSurface(meshes.get(key)));
+   return surfaces.get(key);
+  }
+  // The imported distal strands are separate connected pieces. Keep only
+  // the proximal muscle, including its original distal cross-section.
+  function belly(id){
+   const key=muscle(id),src=surface(key),idx=src.mesh.geometry.index;
+   const seed=src.pts.indexOf(src.pts.reduce((a,b)=>a.y>b.y?a:b));
+   const mask=connectedVertices(src,seed),points=[],faces=[],map=new Map();
+   for(const i of mask){map.set(i,points.length);points.push(src.pts[i]);}
+   for(let i=0;i<idx.count;i+=3)if(mask.has(idx.getX(i))){
+    for(let j=0;j<3;j++)faces.push(map.get(idx.getX(i+j)));
+   }
+   if(points.length<950||Math.min(...points.map(p=>p.y))<.130)throw Error('Unrecognized distal muscle '+readable(key));
+   const g=new THREE.BufferGeometry().setFromPoints(points);
+   g.setIndex(faces);g.computeVertexNormals();
+   return {key,cut:worldSurface(new THREE.Mesh(g,pawMaterial))};
+  }
+  function route(src,name,target,points,width,depth,tip,branch){
+   const to=typeof target==='string'?bone(target):target.key;
+   const start=branch?.surface||src.cut,distal=typeof target==='string'?surface(to):target.surface;
+   // Only hind digit V has a shared middle/distal surface in this atlas.
+   const landing=tip?toeSurface(distal,mm(tip),name.endsWith('-V') ? .023 : .021):distal;
+   const pts=points.map(mm),origin=closestSurface(start,pts[0]),end=closestSurface(landing,pts.at(-1));
+   if(origin.distanceTo(pts[0])>.004||end.distanceTo(pts.at(-1))>.003)throw Error('Unrecognized landmarks for '+name);
+   pts[0]=origin;pts[pts.length-1]=end;
+   const geometry=cctSweep(pts,width.map(x=>x*.001),depth.map(x=>x*.001),
+    {rings:points.length*8,sides:16,startSurface:start,endSurface:landing});
+   const key='hind_'+name+'_'+side;
+   paths.push({key,name,from:src.key,to,origin,end,geometry,ring:16,stump:start.mesh,proximal:src.cut.mesh,
+    startPath:branch?.key,endPath:typeof target!=='string',toe:tip?landing.mesh:null,others:landing.others,component:landing.component});
+   return {key,surface:worldSurface(new THREE.Mesh(geometry,pawMaterial))};
+  }
+  const toes='phalanges-pelvic';
+  const tips={II:[75.7,13,266.5],III:[80.7,2.5,256],IV:[84.2,2,260.5],V:[91,20.7,268.5]};
+  const middle={II:[73,20,277],III:[79,11,269],IV:[87,9,273],V:[90,21,280]};
+  // The long extensor crosses the dorsal hock as a bundle. The slip to
+  // digit III carries the common portion down to the metatarsal bases.
+  const edl=belly('extensor-digitorum-longus');
+  const ext=(id,p,branch)=>route(edl,'long-digital-extensor-'+id,toes,p,
+    branch?[.65,.92,.7,.8]:[1.1,1.85,1.6,.92,.75,.85],branch?[.4,.55,.42]:[.7,.98,.78,.48,.45],tips[id],branch);
+  const dorsum=ext('III',[[81.5,134,286],[83,129,284],[81,118,288],[78,108,294],[78,95,296],[78,82,296],[78,68,295],
+   [78,46,292],[78,29,289],[78,24,285],[79,18,277],[80,14,269],[80,10.8,262.5]]);
+  ext('II',[[76,80,296.8],[73.8,76.5,297],[71,54,295],[70,39,292],[70,32,289],[71.5,28,283],[73,25.5,277],[75.8,24,270.5],[75.9,21.3,271.1]],dorsum);
+  ext('IV',[[80,79,296.8],[82.3,75,297],[83,54,295],[84,37,294],[85.5,24,292],[85.3,20,283],[85.2,15,276],[86.3,12,269],[86.4,9,266.7]],dorsum);
+  const lateral=ext('V',[[79,84,296.7],[83,76,297.5],[87,60,297.5],[89,44,296],[90,35,294],[91,29,289],[91,25.5,281],[91,23,272]],dorsum);
+  route(belly('extensor-digitorum-lateralis'),'lateral-digital-extensor',lateral,
+   [[84,177.9,278.3],[84,162,286],[85,140,298],[87,121,306],[90,107,306],[90,87,303],[90,74,300],[92,56,299],[92.6,43,296.3],[91,40,295.7]],
+   [.88,1.13,.89,.67],[.55,.72,.57,.39]);
+  route(belly('tibialis-cranialis'),'cranial-tibial','metatarsus',
+   [[79,144,278],[76,134,279],[71,120,287],[67,108,295],[64,98,302],[64,85,306],[65,77,306],[68,74,306]],
+   [1.3,1.7,1.45,1.27],[.81,.94,.84,.6]);
+  const fib=belly('fibularis-longus');
+  const turn=route(fib,'fibularis-longus-plantar','metatarsus',
+   [[87,185,274],[87,174,279],[87,153,294],[88,133,306],[88,118,312],[90,104,313],[90,92,315],[88,85,318],[82,80,318],[77,76,316],[73,72,313],[72,72,308]],
+   [1.4,1.3,1.08,.98],[.88,.8,.68,.55]);
+  route(fib,'fibularis-longus-tarsal','tarsus',[[89.5,92,314],[89.5,89,310],[86.5,89,308]],[.6,.72,.83],[.45,.48,.41],null,turn);
+  // The two modeled deep heads meet near the proximal metatarsus. Run
+  // their shared trunk with III and branch plantarly at mid-metatarsus.
+  const deep=belly('flexor-digitorum-profundus-pelvic_lateral');
+  const flex=(id,p,branch)=>route(deep,'deep-flexor-'+id,toes,p,
+   branch?[.68,.98,.92,.74]:[1.2,1.85,1.6,1.82,.95,.84],branch?[.51,.63,.46]:[.74,1.08,.9,.98,.56,.42],tips[id],branch);
+  const plantar=flex('III',[[73.5,151,296],[72,140,303],[69,127,312],[68.7,116,319],[69,105,320],
+   [70,93,319],[72,80,318],[76,69,316],[79,57,311],[79,41,307],[79,26,306],[79,15,304],
+   [79,12.5,294],[79,8.6,281],[80,5,272],[80,2.6,266],[80,1.9,262],[80,4,261]]);
+  flex('II',[[77.4,55,311],[74,48,309],[72,35,306],[71,24,306],[71,20,300],[72,17,286],[73,13,278],[75,11,272],[75,13.2,270]],plantar);
+  flex('IV',[[80.7,54,311],[83,45,311],[85,30,310],[85,17,310],[85,12,304],[86,10,290],[87,5.7,280],[87,2.5,273],[87,1.0,268],[87,1,265.6],[87,3,265.4]],plantar);
+  flex('V',[[80.5,58,312],[85,51,313],[89,40,312],[91,29,311],[91,21,305],[91,19,291],[91,14,283],[91,11.5,277],[91,11.6,274],[91,14.1,274]],plantar);
+  route(belly('flexor-digitorum-profundus-pelvic_medial'),'medial-deep-flexor',plantar,
+   [[68.5,151,294],[66,143,298],[63,127,307],[62,115,312],[63,100,314],[65,89,315],[67.5,79,317],[69.3,75,318],[71,75,318]],
+   [1,1.08,.84,.7],[.65,.75,.54,.42]);
+  // Continue from the distal lip of the existing superficial flexor cap.
+  const sdf=belly('flexor-digitorum-superficialis-pelvic');
+  const cap=surface(muscle('common-calcaneal-tendon_superficial-digital-flexor-wrap_candidate'));
+  const wrap={key:cap.mesh.name,surface:cap};
+  const shallow=(id,p,branch)=>route(sdf,'superficial-flexor-'+id,toes,p,
+   branch?[.72,.92,.89,.72]:[2.6,2.55,1.6,1,.88,.84],branch?[.5,.56,.43]:[.8,1,.82,.55,.43],middle[id],branch||wrap);
+  const fan=shallow('III',[[76.6,121.6,331.6],[77,111,328],[77,95,325],[78,83,322],[78,69,319],
+   [78,55,316],[78,37,312],[78,18,310],[77,10,303],[77,9,291],[77,6.7,282],[77.6,5,276],[78,7.2,274]]);
+  shallow('II',[[75.3,79,322],[72.5,74,320],[70,55,314],[69,35,311],[69,22,310],[69,17,301],[70,16,289],[70,15,281],[71,17,279]],fan);
+  shallow('IV',[[81,76,321.5],[83.5,71,319],[84,49,315],[84,29,314],[84,15,313],[84,9,306],[84,7,291],[84,3.5,280],[85,3.4,277],[85.5,6,277]],fan);
+  shallow('V',[[80,82,323],[85,76,321],[89,61,318],[92,44,316],[94,30,314],[94,19,308],[94,18,292],[94,14,283],[92.5,16,281]],fan);
+  for(const family of ['long-digital-extensor','deep-flexor','superficial-flexor']){
+   const pieces=paths.filter(p=>p.name.startsWith(family+'-')).map(p=>p.component);
+   if(new Set(pieces).size!==4)throw Error('Ambiguous hind digit targets');
+  }
+  const digital=paths.filter(r=>r.toe);
+  if(new Set(digital.map(r=>r.component)).size!==7)throw Error('Unexpected hind phalanx layout');
+  return paths;
  }
  // Forepaw guide points in mm on the pinned Vet Atlas rest pose. Reflect only
  // the guide, then fit each side to its own triangles. These are hypotheses.
@@ -555,17 +660,27 @@ local({
  }
  const paws=new Map(),pawMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8,side:THREE.DoubleSide});
  function buildPaws(){
-  if(paws.size||$('pawPreview').disabled)return;
+  for(const region of ['paw','hind'])buildFeet(region);
+ }
+ function buildFeet(region){
+  const toggle=$(region+'Preview');
+  if(toggle.disabled||[...paws.values()].some(p=>p.region===region))return;
   const meshes=new Map();
   for(const layer of ['skeletal','muscular'])for(const [key,[m]] of layers.get(layer).groups)meshes.set(key,m);
   try{
-   const paths=['L','R'].flatMap(side=>pawPlan(meshes,side));
+   const plan=region==='paw'?pawPlan:hindPlan;
+   const paths=['L','R'].flatMap(side=>plan(meshes,side));
    // Keep the source mesh available for the audit, comparison and fiber view.
    for(const key of new Set(paths.map(p=>p.from))){
     const m=meshes.get(key),branches=paths.filter(p=>p.from===key);
-    const cut=branches[0].stump.geometry,inverse=m.matrixWorld.clone().invert();
+    const cut=(branches[0].proximal||branches[0].stump).geometry,inverse=m.matrixWorld.clone().invert();
     const xyz=[],faces=[],rgb=[];
-    for(const g of [cut,...branches.map(p=>p.geometry)]){
+    // The superficial flexor continuation is a separate selectable mesh.
+    const tail=key.startsWith(pelvicSdf)?meshes.get(plantarPart+key.slice(-1)):null;
+    if(tail===undefined)throw Error('Missing plantar continuation');
+    const pieces=branches.map(p=>p.geometry);
+    if(!tail)pieces.unshift(cut);
+    for(const g of pieces){
      const first=xyz.length/3,color=new THREE.Color(g===cut?0xb13b2d:0xe6ab40);
      xyz.push(...g.attributes.position.array);
      for(const i of g.index.array)faces.push(first+i);
@@ -574,24 +689,38 @@ local({
     const combined=new THREE.BufferGeometry();
     combined.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
     combined.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
-    combined.setIndex(faces);combined.computeVertexNormals();combined.applyMatrix4(inverse);
-    m.userData.baseGeometry=m.geometry;
-    paws.set(key,{branches,combined,proximal:cut.clone().applyMatrix4(inverse)});
+    combined.setIndex(faces);combined.computeVertexNormals();
+    const proximal=cut.clone().applyMatrix4(inverse);
+    m.userData.baseGeometry??=m.geometry;
+    if(tail)tail.userData.baseGeometry=tail.geometry;
+    else combined.applyMatrix4(inverse);
+    paws.set(key,{region,branches,proximal,combined:tail?proximal:combined,tail:tail?combined:null});
    }
   }catch(e){
-   paws.clear();$('pawPreview').checked=false;$('pawPreview').disabled=true;
-   $('pawStatus').textContent='Forepaw preview unavailable. '+e.message;
+   for(const [key,paw] of paws)if(paw.region===region)paws.delete(key);
+   toggle.checked=false;toggle.disabled=true;
+   $(region+'Status').textContent='Preview unavailable. '+e.message;
   }
+ }
+ const pelvicSdf='dog_muscular_flexor-digitorum-superficialis-pelvic_';
+ const plantarPart='dog_muscular_common-calcaneal-tendon_superficial-digital-flexor-plantar-continuation_candidate_';
+ function pawEnabled(region,side){
+  return $(region+'Preview').checked&&!(region==='hind'&&cctRecords.get(side)?.manual);
  }
  function displayPaws(){
   for(const [key,paw] of paws){
    const m=layers.get('muscular').groups.get(key)[0];
-   const preview=$('pawPreview').checked&&!sourceReviewActive();
-   m.geometry=preview?paw.combined:m.userData.baseGeometry;
-   if(preview&&m.material!==muscleHighlight)m.material=pawMaterial;
+   const side=key.slice(-1);
+   const preview=pawEnabled(paw.region,side)&&!sourceReviewActive()&&!(paw.tail&&$('candidate').checked);
+   const original=$('candidate').checked&&m.userData.candidate?m.userData.candidate.geometry:m.userData.baseGeometry;
+   m.geometry=preview?paw.combined:original;
+   if(paw.tail){
+    const tail=layers.get('muscular').groups.get(plantarPart+side)[0];
+    if(tail.userData.baseGeometry)tail.geometry=preview?paw.tail:tail.userData.baseGeometry;
+   }else if(preview&&m.material!==muscleHighlight)m.material=pawMaterial;
   }
  }
- $('pawPreview').onchange=update;
+ $('pawPreview').onchange=$('hindPreview').onchange=update;
  function cctPlan(rec){
   const {heel:h,lat,scale:L,r,anchors:a,tar,mt,digits}=rec,med=-lat;
   const gastroJoin=offset(h,0,L*.22,r*.65);
@@ -844,7 +973,7 @@ local({
  async function switchTab(id){$('sourceReview').checked=false;clearCctMarkers();$('cctPick').checked=false;clearMarkers();clearSpecimen();$('muscleTools').hidden=id!=='muscular';$('muscleTools').style.display=id==='muscular'?'block':'none';const ticket=++request;active=id;selected='';busy=true;$('isolate').checked=false;$('context').checked=id!=='skeletal';$('context').disabled=id==='skeletal';for(const b of document.querySelectorAll('[data-layer]')){const current=b.dataset.layer===id;b.classList.toggle('active',current);b.setAttribute('aria-pressed',String(current));}
   drawCategories();fillMenu();update();status.textContent='Loading '+names[id]+'…';const needed=id==='muscular'?['muscular']:tabs[id].filter(c=>c!=='bones'&&c!=='sesamoids'&&window.vetAvailable[c]);const errors=[];
   for(const part of needed){if(!window.vetAvailable[part])continue;try{await load(part);}catch(e){errors.push(part+': '+e.message);}}
-  if(ticket!==request)return;busy=false;if(id==='muscular'){buildPaws();applyCandidate();makeShoulders();makeCct(false);}drawCategories();fillMenu();update();frame();renderAudit();const count=targetGroups().size;
+  if(ticket!==request)return;busy=false;if(id==='muscular'){applyCandidate();makeShoulders();makeCct(false);buildPaws();}drawCategories();fillMenu();update();frame();renderAudit();const count=targetGroups().size;
   if(errors.length)status.textContent='Some geometry failed to load: '+errors.join('; ');
   else if(id==='muscular'){const a=layers.get('muscular')?.audit;status.textContent=count&&a?count+' muscle entries · '+a.before.toLocaleString()+' original vertices · shoulder candidates and experimental edits available.':'Muscle model unavailable; skeleton shown for reference.';}
   else if(id==='skeletal')status.textContent=count+' visible skeletal/joint mesh entries · Not yet validated. Some costal cartilage is merged with ribs; other unavailable tissues are disabled.';
@@ -1366,11 +1495,13 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  }
  // Review-only bridges. World coordinates are metres. The study guides identify
  // the bones and landmarks, not the precise footprints on this individual.
- const attachmentNames={paw:'Carpus and forepaw',flexors:'Elbow flexors',triceps:'Triceps',quadriceps:'Quadriceps and patellar ligament',heel:'Calcaneal attachments'};
+ const attachmentNames={hind:'Hock and hind paw',paw:'Carpus and forepaw',flexors:'Elbow flexors',triceps:'Triceps',quadriceps:'Quadriceps and patellar ligament',heel:'Calcaneal attachments'};
  function attachmentPlan(meshes,region,side){
-  if(region==='paw'){
-   const paths=[...paws.values()].flatMap(p=>p.branches).filter(r=>r.key.endsWith('_'+side));
-   if(paths.length!==7||paths.some(r=>!meshes.has(r.from)||!meshes.has(r.to)))throw Error('Incomplete forepaw model');
+  if(region==='paw'||region==='hind'){
+   if(region==='hind'&&cctRecords.get(side)?.manual)throw Error('Hind paw requires the default heel landmark');
+   const paths=[...paws.values()].filter(p=>p.region===region).flatMap(p=>p.branches).filter(r=>r.key.endsWith('_'+side));
+   const count=region==='hind'?17:7;
+   if(paths.length!==count||paths.some(r=>!meshes.has(r.from)||(!r.endPath&&!meshes.has(r.to))))throw Error('Incomplete paw model');
    return paths.map(r=>({...r,geometry:r.geometry.clone()}));
   }
   const routes=[],surfaces=new Map(),med=side==='L'?1:-1;
@@ -1483,11 +1614,15 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
      shaft.boundsTree=new BVH(shaft);
      const crossings=[];
      for(const [key,b] of geom)if(key.startsWith('dog_skeletal_')&&contact(shaft,b))crossings.push(key);
-     if(r.stump)for(const [key,b] of parts)if(key!==r.key&&contact(shaft,b))crossings.push(key);
+     if(r.stump)for(const peer of routes){
+      // Test a branch against its parent with the branch's fitted rim excluded.
+      if(peer===r||peer.startPath===r.key||peer.to===r.key)continue;
+      if(contact(shaft,parts.get(peer.key)))crossings.push(peer.key);
+     }
      shaft.dispose();
      if(crossings.length)flags.push('Shaft crosses '+crossings.map(readable).join(', '));
      const proximal=r.stump?auditGeometry(r.stump,BVH):geom.get(r.from);
-     const distal=r.toe?auditGeometry(r.toe,BVH):geom.get(r.to);
+     const distal=r.toe?auditGeometry(r.toe,BVH):parts.get(r.to)||geom.get(r.to);
      const startMm=r.from?rimGap(proximal,0):null,endMm=r.to?rimGap(distal,p.count-r.ring):null;
      if(r.toe){
       const others=auditGeometry(r.others,BVH);
@@ -1498,7 +1633,7 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
      const junctionMm=r.to?null:gap(g,parts.get(trunk.key));
      if(startMm>.05||endMm>.05||junctionMm>.05)flags.push('Connection gap over 0.05 mm');
      rows[r.key]={status:'Unconfirmed',existing:!!r.existing,manual:!!r.manual,from:r.from||null,
-      to:r.to||trunk.key,landmarkMm:r.end.toArray().map(x=>x*1000),samplesPerRim:r.ring,
+      to:r.to||trunk.key,startPath:r.startPath,landmarkMm:r.end.toArray().map(x=>x*1000),samplesPerRim:r.ring,
       startMm,endMm,junctionMm,minAreaMm2:area,crossings,flags};
     }
    }catch(e){errors.push(attachmentNames[region]+' '+side+' · '+e.message);}
@@ -1829,10 +1964,13 @@ function prepareSurface(mesh,bone,tendon){
    const [region,side]=attachments.value.split('_');
    const size=Math.max(slip.value ? .022 : .040,box.getSize(V3()).length()*1.32);
    focus(box.getCenter(V3()),size,region==='flexors'?(side==='L'?'R':'L'):side);
-   if(region==='paw'){
+   if(region==='paw'||region==='hind'){
     const dist=camera.position.distanceTo(orbit.target)*.78;
-    const palmar=slip.value.includes('ulnar-flexor');
-    camera.position.set(side==='L'?-.28:.28,.48,palmar?1:-1).setLength(dist).add(orbit.target);
+    const plantar=region==='hind'?$('hindFace').value==='plantar':slip.value.includes('ulnar-flexor');
+    const lateral=side==='L'?-1:1;
+    const direction=region==='hind'?V3().set(lateral*.26,plantar?-.22:.38,plantar?1:-1):
+     V3().set(lateral*.28,.48,plantar?1:-1);
+    camera.position.copy(direction.setLength(dist)).add(orbit.target);
     orbit.update();
    }
    if(region==='triceps'||region==='heel'){
@@ -1844,6 +1982,11 @@ function prepareSurface(mesh,bone,tendon){
   function drawAttachments(){
    const context=new Set(),selected=routes.find(r=>r.key===slip.value);
    const show=$('showLinks').checked,[region,side]=attachments.value.split('_');
+   $('hindView').hidden=region!=='hind';
+   if(region==='hind'){
+    for(const bone of ['tibia','fibula'])context.add('dog_skeletal_'+bone+'_'+side);
+    context.add('dog_muscular_'+cctPrefix+wrap+'_candidate_'+side);
+   }
    if(region==='paw')for(const bone of ['radius','ulna'])context.add('dog_skeletal_'+bone+'_'+side);
    if(region==='quadriceps')context.add('dog_skeletal_femur_'+side);
    if(region==='heel')context.add('dog_muscular_'+cctPrefix+wrap+'_candidate_'+side);
@@ -1853,7 +1996,13 @@ function prepareSurface(mesh,bone,tendon){
     const m=r.existing?meshes.get(r.key):links.getObjectByName(r.key);
     if(r.existing)context.add(r.key);
     m.visible=show;
-    m.material.color.setHex(selected===r?0x00877e:0xe6ab40);
+    if(region==='hind'){
+     const fade=!!selected&&selected!==r;
+     m.material.transparent=fade;m.material.depthWrite=!fade;
+     m.material.opacity=fade ? .18 : 1;
+    }
+    const flexor=r.name.includes('flexor');
+    m.material.color.setHex(selected===r?0x00877e:region==='hind'&&flexor?0xaf5a33:0xe6ab40);
    }
    for(const [key,m] of meshes){
     if(!context.has(key)){m.visible=false;continue;}
@@ -1871,6 +2020,7 @@ function prepareSurface(mesh,bone,tendon){
    const name=selected?label(selected.name):attachments.selectedOptions[0].text;
    $('labCaption').textContent=name+(show?' · Estimated':' · Original surfaces');
    const targets={
+    hind:'Gold shows extensors and hock tendons. Rust shows flexors. Digit V has a shared bone surface',
     paw:'Metacarpals II and III, digits II–V and the accessory carpal region. Individual bones are grouped in this atlas',
     flexors:'Radial and ulnar tuberosities',
     triceps:'Three modeled heads to the olecranon',
@@ -1879,11 +2029,20 @@ function prepareSurface(mesh,bone,tendon){
    };
    $('attachmentDetail').textContent=!show?'Original surfaces without the estimated paths.':selected?
     label(selected.name)+' → '+(selected.to?readable(selected.to):'shared tendon'):
-    targets[region]+' · Select a gold path from the list to highlight it in teal.';
+    targets[region]+' · Select a path to highlight it in teal.';
+   if(show&&selected?.endPath){
+    $('attachmentDetail').textContent=label(selected.name)+' joins '+label(routes.find(r=>r.key===selected.to).name);
+   }
+   if(show&&region==='hind'&&selected?.toe){
+    const phalanx=selected.name.startsWith('superficial')?'middle':'distal';
+    $('attachmentDetail').textContent=label(selected.name)+' → '+phalanx+' phalanx'+
+     (selected.name.endsWith('-V')?' region · Digit V shares a single surface for the middle and distal phalanges.':'');
+   }
    $('labSource').textContent='Rest pose · Attachments unconfirmed';
   }
   function selectSlip(){
    const r=routes.find(r=>r.key===slip.value)||routes[0];
+   $('hindFace').value=/flexor|fibularis/.test(r.name)?'plantar':'dorsal';
    pick.value=r.existing?r.key:r.from||r.to;
    drawAtlas();fit();
   }
@@ -1910,9 +2069,13 @@ function prepareSurface(mesh,bone,tendon){
    const r=routes.find(r=>r.key===slip.value);
    if(!r?.to)return;
    const dir=camera.position.clone().sub(orbit.target).normalize();
+   const lateral=r.key.endsWith('_L')?-1:1;
+   if(r.name==='fibularis-longus-tarsal')dir.set(lateral,.16,.38).normalize();
+   if(r.name==='cranial-tibial')dir.set(-lateral,.14,-.38).normalize();
    orbit.target.copy(r.end);camera.position.copy(r.end).addScaledVector(dir,.05/Math.min(1,camera.aspect));
    orbit.update();mark();
   };
+  $('hindFace').onchange=fit;
   slip.onchange=selectSlip;
   $('showLinks').onchange=drawAtlas;
   function showReport(){
@@ -1972,15 +2135,19 @@ function prepareSurface(mesh,bone,tendon){
    const targets=new Set(targetsFor(id).map(x=>x[1]));
    for(const [key,m] of meshes){
     const bone=key.startsWith('dog_skeletal_'),selected=key===id,mat=m.material;
-    const paw=paws.get(key),estimate=paw&&$('pawPreview').checked&&(dissect||mode==='Study');
+    const paw=paws.get(key),estimate=paw&&pawEnabled(paw.region,key.slice(-1))&&(dissect||mode==='Study');
     if(paw){
-     const trim=attachments.value==='paw_'+key.slice(-1)&&$('showLinks').checked;
+     const trim=attachments.value===paw.region+'_'+key.slice(-1)&&$('showLinks').checked;
      m.geometry=trim?paw.proximal:estimate?paw.combined:m.userData.source;
     }
     m.visible=dissect?!hidden.has(key)&&(bone||(description(key)?.depth||1)>=+$('labPeel').value):
      selected||(mode==='Review'&&targets.has(key));
+    if(key.startsWith(plantarPart)){
+     const side=key.slice(-1),tail=paws.get(pelvicSdf+side)?.tail;
+     m.geometry=tail&&pawEnabled('hind',side)&&(dissect||mode==='Study')?tail:m.userData.source;
+    }
     if(!m.visible)continue;
-    const color=!!m.userData.fiber&&mode==='Fibers'||!!estimate&&!(dissect&&selected);
+    const color=!!m.userData.fiber&&mode==='Fibers'||!!estimate&&!paw.tail&&!(dissect&&selected);
     if(mat.vertexColors!==color){mat.vertexColors=color;mat.needsUpdate=true;}
     mat.color.setHex(color?0xffffff:dissect&&selected?0x008984:bone?0xdac9ac:isCctCandidate(key)?0xe9c88b:0xb13b2d);
     mat.opacity=dissect?(bone?1:+$('labAlpha').value/100):selected?1:.35;
@@ -1998,7 +2165,7 @@ function prepareSurface(mesh,bone,tendon){
    $('labUndo').disabled=!hidden.size;$('labHide').disabled=!selectedMesh.visible;
    $('askQuiz').disabled=!card;
    if(!card&&mode==='Study')$('labSource').textContent+=' · Choose a soft tissue for study questions.';
-   if(paws.has(id)&&selectedMesh.geometry===paws.get(id).combined)$('labSource').textContent='Estimated forepaw tendons · Unconfirmed';
+   if(selectedMesh.userData.source&&selectedMesh.geometry!==selectedMesh.userData.source)$('labSource').textContent='Estimated paw tendons · Unconfirmed';
    if(routes.length)drawAttachments();
    showGuide(card);showReport();mark();
   }
@@ -2075,8 +2242,10 @@ function prepareSurface(mesh,bone,tendon){
   }
   for(const b of modal.querySelectorAll('[data-mode]'))b.onclick=()=>change(b.dataset.mode);
   function reviewPaw(key){
-   if(mode!=='Review'||!paws.has(key)||!$('pawPreview').checked)return;
-   attachments.value='paw_'+key.slice(-1);attachments.onchange();
+   if(key.startsWith(plantarPart))key=pelvicSdf+key.slice(-1);
+   const region=paws.get(key)?.region,side=key.slice(-1);
+   if(mode!=='Review'||!region||!pawEnabled(region,side))return;
+   attachments.value=region+'_'+side;attachments.onchange();
    if(!routes.length)return;
    slip.value=routes.find(r=>r.from===key).key;selectSlip();
   }
@@ -2113,7 +2282,7 @@ function prepareSurface(mesh,bone,tendon){
    for(const id of ['muscular','skeletal'])for(const [key,list] of layers.get(id).groups){
     if(list.length!==1)throw Error('Ambiguous surface '+key);
     const m=prepareSurface(list[0],id==='skeletal',isCctCandidate(key));
-    if(paws.has(key))m.userData.source=m.geometry;
+    if(paws.has(key)||key.startsWith(plantarPart))m.userData.source=m.geometry;
     m.name=key;meshes.set(key,m);atlas.add(m);bounds.expandByObject(m,true);
    }
    $('labPeel').value='1';$('labPlane').value='';$('labAlpha').value=100;
@@ -2135,7 +2304,7 @@ function prepareSurface(mesh,bone,tendon){
   $('openLab').disabled=true;
   try{
    await Promise.all([load('skeletal'),load('muscular')]);
-   buildPaws();makeShoulders();makeCct(false);renderAudit();
+   makeShoulders();makeCct(false);buildPaws();renderAudit();
    lab??=setupLab();lab.open();
   }catch(e){status.textContent='Lab unavailable. '+e.message;}
   finally{$('openLab').disabled=false;}
@@ -2214,6 +2383,7 @@ function prepareSurface(mesh,bone,tendon){
 <select id="attachments"><option value="">Original surfaces</option></select>
 <div id="attachmentPanel" hidden>
 <label for="slip">Highlight a path</label><select id="slip"></select>
+<div id="hindView" hidden><label for="hindFace">Hind paw view</label><select id="hindFace"><option value="dorsal">Dorsal</option><option value="plantar">Plantar</option></select></div>
 <button id="focusFoot" disabled>Zoom to insertion</button>
 <label><input type="checkbox" id="showLinks" checked> Show estimated paths</label>
 <p id="attachmentDetail"></p>
@@ -2322,6 +2492,8 @@ function prepareSurface(mesh,bone,tendon){
       tags$p(id='editNote',class='muted'),
       tags$div(class='tools',tags$label(tags$input(id='pawPreview',type='checkbox',checked=NA),' Estimated carpus and forepaw tendons'),
         tags$span(id='pawStatus',class='muted','Inspect both sides in Anatomy lab → Review → Tendon attachments.')),
+      tags$div(class='tools',tags$label(tags$input(id='hindPreview',type='checkbox',checked=NA),' Estimated hock and hind paw tendons'),
+        tags$span(id='hindStatus',class='muted','Default heel landmarks only. The experimental shape toggle restores the original superficial flexor path.')),
       tags$details(open=NA,tags$summary('Hindlimb source anatomy review'),
         tags$p('Diagnostic view only: displays untouched source meshes with reconstructed overlays and experimental deformation excluded. Source names are not anatomical validation. Normal muscle grouping is unchanged.'),
         tags$div(class='tools',tags$label(tags$input(id='sourceReview',type='checkbox'),' Inspect original source muscles'),

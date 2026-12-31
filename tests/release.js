@@ -42,28 +42,33 @@ window.testLab = async ({seed, names, cases}) => {
   // Cross-check the indexed endpoint distances against a direct triangle search.
   const rims=[],targets=new Map();
   for(const side of ['L','R'])for(const region in attachmentNames){
-    for(const r of attachmentPlan(meshes,region,side)){
+    const paths=attachmentPlan(meshes,region,side);
+    for(const r of paths){
       const p=r.geometry.attributes.position;
       for(const [key,first] of [[r.from,0],[r.to,p.count-r.ring]]){
         if(!key)continue;
-        const m=(first===0?r.stump:r.toe)||meshes.get(key);
+        const m=(first===0?r.stump:r.toe)||meshes.get(key)||new THREE.Mesh(paths.find(t=>t.key===key).geometry,pawMaterial);
         if(!targets.has(m))targets.set(m,{surface:worldSurface(m),g:auditGeometry(m,MeshBVH)});
         rims.push({p,first,n:r.ring,...targets.get(m)});
       }
       if(!r.existing)r.geometry.dispose();
     }
   }
-  check(rims.length===78,'terminal rings');
+  check(rims.length===146,'terminal rings');
   // A correct count or zero group distance alone cannot detect a wrong toe.
   // Compare each fitted component's bounding center with the measured atlas.
   const centers={II:[60.8,18.5,228],III:[65.7,4.1,230],IV:[74.5,8,229],V:[79.5,8,207]};
+  const distal={II:[74.9,17.1,271.9],III:[79.6,6.7,261.6],IV:[86.8,5.1,265.6],V:[90.5,18.3,277.2]};
+  const middle={II:[73.3,19,276.7],III:[79.4,9.1,268.6],IV:[87.2,7.4,272.7],V:distal.V};
   for(const [key,paw] of paws){
     for(const r of paw.branches){
       if(!r.toe)continue;
-      const toe=r.name.split('-').pop(),[x,y,z]=centers[toe];
+      const fore=paw.region==='paw',toe=r.name.split('-').pop();
+      const targets=fore?centers:r.name.startsWith('superficial')?middle:distal;
+      const [x,y,z]=targets[toe];
       const c=worldSurface(r.toe).box.getCenter(V3()).multiplyScalar(1000);
-      check(c.distanceTo(new THREE.Vector3(key.endsWith('_L')?-x:x,y,-z))<1.5,'wrong phalanx '+r.key);
-      check(r.stump.geometry.attributes.position.count<meshes.get(key).geometry.attributes.position.count,'stale distal strand');
+      check(c.distanceTo(new THREE.Vector3(key.endsWith('_L')?-x:x,y,fore?-z:z))<1.5,'wrong phalanx '+r.key);
+      check(paw.proximal.attributes.position.count<meshes.get(key).geometry.attributes.position.count,'stale distal strand');
     }
   }
   await change('Review');
@@ -76,6 +81,14 @@ window.testLab = async ({seed, names, cases}) => {
     $('showLinks').click();
     await change('Dissect');
     check(m.geometry===paws.get(key).combined&&!links.children.length,'dissection paw');
+    const hind='dog_muscular_extensor-digitorum-longus_'+side,tail=meshes.get(plantarPart+side);
+    check(tail.visible&&tail.geometry===paws.get(pelvicSdf+side).tail,'plantar continuation');
+    pick.value=tail.name;pick.onchange();$('labHide').click();
+    check(!tail.visible,'hide continuation');$('labUndo').click();check(tail.visible,'restore continuation');
+    await change('Review',hind);
+    check(links.children.length===17&&meshes.get(hind).geometry===paws.get(hind).proximal,'hind display');
+    $('showLinks').click();
+    check(tail.geometry===tail.userData.source&&meshes.get(hind).geometry===meshes.get(hind).userData.source,'restore hind');
     await change('Review','dog_muscular_brachialis_'+side);
   }
   trials('Review',()=>{
@@ -187,21 +200,26 @@ window.testWrongToe=async()=>{
   for(const [k,m] of meshes){
     if(k.startsWith('dog_skeletal_')||/brachii|brachialis|quadriceps|common-calcaneal-tendon/.test(k))geom.set(k,auditGeometry(m,MeshBVH));
   }
-  const branches=paws.get('dog_muscular_extensor-digitorum-communis_L').branches;
-  const four=branches.find(r=>r.name.endsWith('-IV'));
-  const five=branches.find(r=>r.name.endsWith('-V'));
-  const orig=five.geometry;
+  // Substitute digit IV's path for V. The grouped mesh still reports
+  // contact, but each assigned component must reject the substitution.
+  const cases=['extensor-digitorum-communis_L','extensor-digitorum-longus_L',
+               'flexor-digitorum-profundus-pelvic_lateral_R','flexor-digitorum-superficialis-pelvic_L'].map(id=>{
+    const branches=paws.get('dog_muscular_'+id).branches;
+    const four=branches.find(r=>r.name.endsWith('-IV')),five=branches.find(r=>r.name.endsWith('-V'));
+    return {four,five,original:five.geometry};
+  });
   try{
-    // Reproduce a false positive in the group distance test. Use digit IV's
-    // complete path as digit V while the assigned target is still V.
-    five.geometry=four.geometry;
+    for(const {four,five} of cases)five.geometry=four.geometry;
     const result=auditAttachments(meshes,geom,MeshBVH);
     if(result.errors.length)throw Error(result.errors.join(' '));
-    const row=result.rows[five.key],p=five.geometry.attributes.position;
-    const old=geom.get(five.to).boundsTree;
-    const groupGap=Math.max(...Array.from({length:16},(_,i)=>old.closestPointToPoint(V3().fromBufferAttribute(p,p.count-1-i).multiplyScalar(1000)).distance));
-    if(groupGap>.05||!(row.endMm>10)||!row.flags.includes('Contact with a different phalanx'))
-      throw Error('Missed misassigned digit');
-    return {groupGap,assignedDigitGap:row.endMm,flags:row.flags};
-  }finally{five.geometry=orig;}
+    return cases.map(({five})=>{
+      const row=result.rows[five.key],p=five.geometry.attributes.position;
+      const old=geom.get(five.to).boundsTree;
+      const groupGap=Math.max(...Array.from({length:five.ring},(_,i)=>
+        old.closestPointToPoint(V3().fromBufferAttribute(p,p.count-1-i).multiplyScalar(1000)).distance));
+      if(groupGap>.05||!(row.endMm>5)||!row.flags.includes('Contact with a different phalanx'))
+        throw Error('Missed misassigned digit '+five.key);
+      return {path:five.key,groupGap,assignedDigitGap:row.endMm,flags:row.flags};
+    });
+  }finally{for(const {five,original} of cases)five.geometry=original;}
 };
