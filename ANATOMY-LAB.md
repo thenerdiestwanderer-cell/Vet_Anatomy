@@ -14,6 +14,21 @@ Select a bone or muscle in the atlas before opening **Anatomy lab** to inspect t
 
 The study cards are provisional. Compare the dog-specific sections in the [NC State dissection guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/) and [Minnesota lab guide](https://open.lib.umn.edu/dogcatanatomylabguide/). A regional artery list does not establish each muscle's blood supply. Treat origins, insertions, layers and branch assignments as review targets.
 
+## Inspect the tendon attachments
+
+In **Review**, choose a region and side under **Tendon attachments**. Choose an individual path to highlight it in teal. Toggle **Show estimated paths** to compare with the source at the same camera angle. Switch back to **Original surfaces** or select a structure to leave the preview. These estimates apply to the rest pose. They leave the original meshes, fiber fields and independent movement rig intact.
+
+| Region | Proposed connections per side | What needs review |
+| --- | --- | --- |
+| Elbow flexors | Biceps brachii and brachialis each have radial and ulnar branches | Tuberosity locations, relative sizes and course of the brachialis between biceps slips |
+| Triceps | Three modeled heads converge into a common tendon at the olecranon | Head contributions and footprint. There is no separate accessory surface |
+| Stifle | Four heads join the quadriceps tendon at the patellar base. The patellar ligament runs from the apex to the tibial tuberosity | Footprint shape, tendon width and patellar tracking |
+| Heel | Gastrocnemius, biceps femoris, semitendinosus, gracilis and two retinacular attachments | The grouped tarsus lacks an isolated calcaneus. The flexor cap continues past the heel |
+
+The [Vet Atlas generator](https://github.com/Ketbome/vet-atlas/blob/bdd9439cb8384e54a0644916c8dcb2d1fb11dedb/scripts/build-dog-muscular.ts#L1056-L1135) models the elbow flexors toward the radius. MusculoskeletalDog groups the forearm bones for the simulated endpoints. The [NC State thoracic limb guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__/) describes the canine radial and ulnar insertions and the common triceps tendon. Its [pelvic limb guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-4-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/) describes the patellar chain. These sources inform the proposed connections. Mesh proportions, local surface extrema and nearest triangle projections estimate the coordinates. The scan cannot determine whether those coordinates match a specimen.
+
+**Check atlas** preserves the source findings and adds an `attachments` section to the report. It checks 28 new segments and 12 existing heel paths. For the 50 fitted ends it records the largest vertex distance on each rim in millimetres. For the 14 head-to-trunk joins it measures nearest surface separation. The app flags gaps over 0.05 mm, zero-area faces and intersections between skeletal triangles and the shaft. Shaft checks exclude caps and faces touching the terminal rings. Contact is built into the geometry, and these checks cannot rule out containment, near-end clipping or soft tissue overlap.
+
 ## Interpreting geometry checks
 
 The initial inventory has 115 skeletal entries, 115 original soft tissues, six generated shoulder candidates and 20 generated calcaneal components. Count sided entries separately. Grouped bones count once. The additional forelimb checklist identifies missing groups outside that inventory. A complete file inventory does not imply a complete dog.
@@ -26,26 +41,26 @@ New atlas downloads use [Vet Atlas bdd9439](https://github.com/Ketbome/vet-atlas
 
 ## Release procedure
 
-Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 418 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
+Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 446 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
 
 ```sh
 python tests/integration.py
-python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 1882961574
+python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 2794200979
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result
 ```
 
-The integration test drives the visible controls without injecting code. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
+The integration test drives the visible controls without injecting code. It cycles through all eight attachment views, switches between source and estimate, and checks cleanup on entering Move. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
 
 Choose one fresh random 32-bit seed before a future release run, save it and use it to reproduce failures. The example seed reproduces this preview. Use a new output directory. The browser suite injects assertions into a local response. The app itself exposes no test interface.
 
-Each family has 300 fixed, independently sampled scenarios under its generator. One scenario passes only when all its assertions pass. The five generators cover rotated contact and separation, fiber fields and shading, simultaneous joint poses, layer and section operations, and quiz selection and grading. Move compares a sampled vertex from each of 262 skins in every pose with MuJoCo within 0.01 mm. A pose counts once. The other regressions and screenshots contribute no observations to the statistical bounds.
+Each family has 300 fixed, independently sampled scenarios under its generator. One scenario passes only when all its assertions pass. The five generators cover rotated contact and separation, fiber fields and shading, simultaneous joint poses, layer and section operations, and quiz selection and grading. Review also compares indexed distances to direct triangle searches for displaced points sampled from the fitted tendon rims. Move compares a sampled vertex from each of 262 skins in every pose with MuJoCo within 0.01 mm. A pose counts once. The other regressions and screenshots contribute no observations to the statistical bounds.
 
 Require a one-sided exact binomial lower bound of at least 96% **in each family**. Bonferroni divides 0.05 by five for 95% simultaneous coverage under independent draws within each family. At 300 trials, 296 passes meet the rule and 295 do not. This describes scenario reliability under the test generators on this setup. It cannot estimate performance on a population of animals, browsers or users.
 
 ### Independent anatomy requirement
 
-The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries and 408 of the 425 movement surfaces. These are separate censuses of the two displayed models, including bones. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
+The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 27 of the 28 new attachment segments and 408 of the 425 movement surfaces. The new preview has a separate 96% requirement so its small size cannot mask a lack of review. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
 
 For each confirmed row, record an independent specimen or dissection reference with a stable locator, the specific landmarks checked on this geometry, reviewer and date. Review identity, side, shape, and applicable attachments and course. Resolve flags and disagreements. Set `independent` to `yes` and `decision` to `confirmed` only after that assessment. The script checks record completeness and counts. A reviewer must establish that the evidence is genuinely independent and adequate. Study text, simulation agreement, solver outputs and repeated views cannot establish this on their own. Keep the pull request in draft while either requirement is unmet.
 
@@ -64,3 +79,11 @@ The rest scan recorded 582 intersecting surface pairs and 44 bone gaps over 5 mm
 A clean cache start downloaded both GLBs, the movement archive and the greyhound CT archive from the published preview. The corrected build passed the cross-view browser test, including recovery from the two simulated network errors. Additional checks covered both shoulder and source audit exports, six original calf selections, experimental previews, isolation, hide and undo, and loading a local STL before opening comparison.
 
 The rerun used seed 1550035501. Each family again passed 300/300. The maximum sampled vertex error against MuJoCo was below 0.000244 mm. The exported rest geometry report matched the previous report byte for byte. The independent confirmation requirement remains unmet.
+
+## Tendon attachment results
+
+At seed 2794200979 all five software families passed 300/300. The one-sided simultaneous lower bound was 98.48% per family. The regression runs passed 44,600 renders (100 per surface), 25,400 path evaluations and 1,119 interaction scenarios. Comparison and cross-view integration passed.
+
+The 40 attachment paths had no flagged shaft crossings or gaps. Across 896 rim vertices the maximum distance to a fitted surface was less than 0.001 mm. All 14 head-to-trunk joins had contact to the reported precision. In a separate browser test, displacing one rim vertex and forcing a shaft through the tarsus produced both expected warnings. Removing the right radius from the test also raised a missing-landmark error.
+
+The 39 original entries with flags remain visible for comparison. No independent confirmations were available for the atlas, movement model or 28 new segments. Keep the preview in draft.

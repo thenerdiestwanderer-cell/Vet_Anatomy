@@ -39,6 +39,23 @@ window.testLab = async ({seed, names, cases}) => {
     check(g!==source&&g.attributes.position.array.every((x,i)=>x===source.attributes.position.array[i]),k);
     check(targetsFor(k).every(([,target])=>meshes.has(target)),'Missing target '+k);
   }
+  // Cross-check the indexed endpoint distances against a direct triangle search.
+  const rims=[],targets=new Map();
+  for(const side of ['L','R'])for(const region in attachmentNames){
+    for(const r of attachmentPlan(meshes,region,side)){
+      const p=r.geometry.attributes.position;
+      for(const [key,first] of [[r.from,0],[r.to,p.count-r.ring]]){
+        if(!key)continue;
+        if(!targets.has(key)){
+          const m=meshes.get(key);
+          targets.set(key,{surface:worldSurface(m),g:auditGeometry(m,MeshBVH)});
+        }
+        rims.push({p,first,n:r.ring,...targets.get(key)});
+      }
+      if(!r.existing)r.geometry.dispose();
+    }
+  }
+  check(rims.length===50,'terminal rings');
   trials('Review',()=>{
     const size=1+random()*80,sep=(random()-.5)*size;
     const a=new THREE.Mesh(new THREE.BoxGeometry(size,size,size));
@@ -51,8 +68,16 @@ window.testLab = async ({seed, names, cases}) => {
     const ga=auditGeometry(a,MeshBVH),gb=auditGeometry(b,MeshBVH);
     check(contact(ga,gb)===(sep<0)&&contact(gb,ga)===(sep<0),'rotated contact');
     check(Math.abs(gap(ga,gb)/1000-Math.max(0,sep))<.0002,'distance');
+    const {p,first,n,surface,g}=sample(rims);
+    const v=V3().fromBufferAttribute(p,first+Math.floor(n*random()));
+    const distance=()=>g.boundsTree.closestPointToPoint(v.clone().multiplyScalar(1000)).distance;
+    check(distance()<.05,'detached rim');
+    v.addScaledVector(new THREE.Vector3(random()-.5,random()-.5,random()-.5).normalize(),.001+.02*random());
+    const expected=1000*v.distanceTo(closestSurface(surface,v));
+    check(Math.abs(distance()-expected)<.001,'displaced sample distance');
     ga.dispose();gb.dispose();a.geometry.dispose();b.geometry.dispose();a.material.dispose();b.material.dispose();
   });
+  for(const {g} of targets.values())g.dispose();
   await change('Fibers');
   trials('Fibers',()=>{
     const key=sample(fibers),m=meshes.get(key),g=m.geometry;

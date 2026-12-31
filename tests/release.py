@@ -23,6 +23,39 @@ def lower_bound(passed, n=300, alpha=.01):
     return lo
 
 
+def check_attachments(report):
+    scan = report['attachments']
+    assert not scan['errors'], scan['errors']
+    paths = scan['rows']
+    assert len(paths) == 40
+    assert sum(r['existing'] for r in paths.values()) == 12
+    assert sum(r['startMm'] is not None for r in paths.values()) == 24
+    assert sum(r['endMm'] is not None for r in paths.values()) == 26
+    assert sum(r['junctionMm'] is not None for r in paths.values()) == 14
+    for key, row in paths.items():
+        assert row['status'] == 'Unconfirmed' and not row['manual']
+        assert not row['flags'] and not row['crossings'] and row['minAreaMm2'] > 0, key
+        assert row['to'].endswith(key[-2:])
+        if row['from']:
+            assert row['from'].endswith(key[-2:])
+        for field in ('startMm', 'endMm', 'junctionMm'):
+            if row[field] is not None:
+                assert 0 <= row[field] <= .05, (key, field)
+    for side in 'LR':
+        for muscle in ['biceps-brachii', 'brachialis']:
+            for branch, bone in [('radial', 'radius'), ('ulnar', 'ulna')]:
+                r = paths[f'flexors_{muscle}-{branch}_{side}']
+                assert r['from'] == f'dog_muscular_{muscle}_{side}'
+                assert r['to'] == f'dog_skeletal_{bone}_{side}'
+        for tendon, bone in [('triceps_common-triceps-tendon', 'ulna'),
+                             ('quadriceps_quadriceps-tendon', 'patella'),
+                             ('quadriceps_patellar-ligament', 'tibia')]:
+            assert paths[f'{tendon}_{side}']['to'] == f'dog_skeletal_{bone}_{side}'
+        assert paths[f'quadriceps_patellar-ligament_{side}']['from'] == f'dog_skeletal_patella_{side}'
+        heel = [r for k, r in paths.items() if r['existing'] and k.endswith('_' + side)]
+        assert len(heel) == 6 and all(r['to'] == f'dog_skeletal_tarsus_{side}' for r in heel)
+
+
 def inject(route):
     response = route.fetch()
     source = response.text()
@@ -110,6 +143,11 @@ if __name__ == '__main__':
             report = json.loads((out / 'review.json').read_text())
             assert len(report['rows']) == 256 and not report['missing']
             print(page.inner_text('#scanState'))
+            check_attachments(report)
+            page.select_option('#attachments', 'flexors_L')
+            expect(page.locator('#labReport')).to_contain_text('Biceps brachii ulnar')
+            page.select_option('#slip', 'flexors_brachialis-ulnar_L')
+            expect(page.locator('#labReport')).not_to_contain_text('Biceps')
             page.set_viewport_size({'width': 390, 'height': 812})
             assert page.locator('#lab').evaluate('e=>e.scrollWidth<=e.clientWidth')
             page.click('#labClose')

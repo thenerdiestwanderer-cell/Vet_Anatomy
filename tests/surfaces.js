@@ -15,6 +15,15 @@ window.runChecks = async () => {
       collect(group, name, mesh.geometry, mesh.matrixWorld);
     }
   }
+  const rest = new Map();
+  for (const layer of ['skeletal','muscular']) {
+    for (const [key,[m]] of layers.get(layer).groups) rest.set(key,m);
+  }
+  for (const side of ['L','R']) {
+    for (const region of ['flexors','triceps','quadriceps']) {
+      for (const r of attachmentPlan(rest,region,side)) collect('Attachments',r.key,r.geometry);
+    }
+  }
   $('candidate').click();
   for (const [name, meshes] of layers.get('muscular').groups) {
     for (const mesh of meshes) {
@@ -93,7 +102,7 @@ window.runChecks = async () => {
   }
   gpu.setRenderTarget(null);
   target.dispose();material.dispose();gpu.dispose();
-  for(const [group,n] of Object.entries({Atlas:115,Shoulder:6,Calcaneal:20,Preview:12,MusculoskeletalDog:262,Greyhound:3})){
+  for(const [group,n] of Object.entries({Atlas:115,Shoulder:6,Calcaneal:20,Attachments:28,Preview:12,MusculoskeletalDog:262,Greyhound:3})){
     if(rows.filter(r=>r.group===group).length!==n)throw Error('Incomplete '+group+' inventory');
   }
   return rows;
