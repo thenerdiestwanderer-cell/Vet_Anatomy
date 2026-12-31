@@ -1,0 +1,55 @@
+# Canine anatomy lab preview
+
+Use R 4.0+ with Shiny and a WebGL2 browser. From the checkout run `source("app.R", encoding="UTF-8")` and choose **Anatomy lab**. The single-file app can also run from a raw GitHub URL. Keep third-party model files, local images and review records outside this repository. For private, noncommercial evaluation.
+
+## What to explore
+
+- **Review** shows a muscle or candidate alongside its target bones or adjacent tendon segments. Choose **Check atlas** to examine the loaded rest geometry and **Save report** for the full JSON. The first check uses [three-mesh-bvh 0.8.3](https://github.com/gkjohnson/three-mesh-bvh/tree/v0.8.3). Allow a minute or more on slower machines.
+- **Fibers** isolates each available head. The 115 original surfaces retain their positions. Short line segments follow the estimated direction field, with a smooth color transition driven by the fourth fiber attribute. Candidates without that field have no synthetic fibers. The fascia lata region in Move uses a named source surface. Separate aponeurosis geometry remains unavailable.
+- **Move** uses the [pinned MusculoskeletalDog model](https://github.com/vittorione94/MusculoskeletalDog/tree/2e87897e78cc99ecfcab930869a5b68c0fb1605a). Select either side, adjust the joint, or play a cycle. XML joint frames and SKN weights drive the bones and soft tissue. Rust and teal identify examples of opposing actions. The rust readout measures change in straight endpoint distance. It omits wrapping, muscle force and activation. The three gaits illustrate timing without contact dynamics or clinical calibration.
+- **Dissect** supports click selection, removal, undo, transparency, approximate depth groups and three clipping planes. A cut exposes open surfaces. The CT control opens the existing [comparison](COMPARISON.md) for three left calf segmentations. There is no diagnostic slice stack.
+- **Study** covers attachments, actions, nerves, selected arterial examples, regional clinical context, and self-tests. Tendon segments use continuity and function questions. **Compare a specimen photo** reads JPEG, PNG and WebP images directly, or from a ZIP or DOCX. It reads archives up to 512 MiB and embedded images up to 32 MiB each. The browser drops its references when you clear or close the lab. It does not submit the file to Shiny, retain labels from a Word layout or register photos to 3D coordinates.
+
+The study cards are provisional. Compare the dog-specific sections in the [NC State dissection guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/) and [Minnesota lab guide](https://open.lib.umn.edu/dogcatanatomylabguide/). A regional artery list does not establish each muscle's blood supply. Treat origins, insertions, layers and branch assignments as review targets.
+
+## Interpreting geometry checks
+
+The initial inventory has 115 skeletal entries, 115 original soft tissues, six generated shoulder candidates and 20 generated calcaneal components. Count sided entries separately. Grouped bones count once. The additional forelimb checklist identifies missing groups outside that inventory. A complete file inventory does not imply a complete dog.
+
+The scan dequantizes geometry into world millimetres, checks muscle–bone and soft tissue–soft tissue triangle intersections, measures nearest surface distances to mapped targets, and compares reflected bounding-box centers. Intersection tests can include intended contact and can miss complete containment without surface crossings. A zero distance cannot establish the correct landmark. Bilateral agreement can result from mirroring a single source.
+
+Review flags use exploratory thresholds of 5 mm for mapped bone gaps and reflected center offsets and 1 mm for modeled connections. Indirect attachments through a separate tendon or fascia, broad lumbar context and the gliding flexor cap have contextual distances. Inspect their modeled links separately. These thresholds are engineering choices. They carry no clinical sensitivity or specificity claim.
+
+New atlas downloads use [Vet Atlas bdd9439](https://github.com/Ketbome/vet-atlas/tree/bdd9439cb8384e54a0644916c8dcb2d1fb11dedb). Existing cached files are preserved. See [model provenance and licenses](COMPARISON.md). The greyhound segmentations also informed the atlas and cannot independently validate it.
+
+## Release procedure
+
+Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 418 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
+
+```sh
+python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 1882961574
+python tests/release.py ../cases.json ../qa-result
+python tests/confirmation.py ../qa-result
+```
+
+Choose one fresh random 32-bit seed before a future release run, save it and use it to reproduce failures. The example seed reproduces this preview. Use a new output directory. The browser suite injects assertions into a local response. The app itself exposes no test interface.
+
+Each family has 300 fixed, independently sampled scenarios under its generator. One scenario passes only when all its assertions pass. The five generators cover rotated contact and separation, fiber fields and shading, simultaneous joint poses, layer and section operations, and quiz selection and grading. Move compares a sampled vertex from each of 262 skins in every pose with MuJoCo within 0.01 mm. A pose counts once. The other regressions and screenshots contribute no observations to the statistical bounds.
+
+Require a one-sided exact binomial lower bound of at least 96% **in each family**. Bonferroni divides 0.05 by five for 95% simultaneous coverage under independent draws within each family. At 300 trials, 296 passes meet the rule and 295 do not. This describes scenario reliability under the test generators on this setup. It cannot estimate performance on a population of animals, browsers or users.
+
+### Independent anatomy requirement
+
+The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries and 408 of the 425 movement surfaces. These are separate censuses of the two displayed models, including bones. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
+
+For each confirmed row, record an independent specimen or dissection reference with a stable locator, the specific landmarks checked on this geometry, reviewer and date. Review identity, side, shape, and applicable attachments and course. Resolve flags and disagreements. Set `independent` to `yes` and `decision` to `confirmed` only after that assessment. The script checks record completeness and counts. A reviewer must establish that the evidence is genuinely independent and adequate. Study text, simulation agreement, solver outputs and repeated views cannot establish this on their own. Keep the pull request in draft while either requirement is unmet.
+
+## Results for bc4ba54
+
+The preview launched from the GitHub raw URL in R. Chromium ran the fixed sample with seed 1882961574. Each of the five groups passed 300/300, with a lower bound of 98.48% per group. The largest sampled position error against MuJoCo was 0.000247 mm rounded up. The ZIP and Word image picker passed with generated test archives.
+
+The existing suite passed 1,119 interaction scenarios, 41,800 surface renders, 25,400 path evaluations and the comparison smoke check. These regression counts are separate from the statistical sample.
+
+The rest scan recorded 582 intersecting surface pairs and 44 bone gaps over 5 mm across 39 entries. All 40 modeled continuity comparisons had contact to the reported precision. The forelimb checklist found 10 absent groups. Review the left biceps brachii and brachialis at the ulna first. Their minimum gaps were 5.223 mm and 8.159 mm respectively. The left triceps long head also merits inspection at 4.18 mm despite falling below the flag threshold.
+
+**Hold main.** Independent confirmations are 0/256 in the atlas and 0/425 in the movement model. These are counts of documented evidence, not counts of incorrect structures.
