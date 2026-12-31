@@ -700,6 +700,7 @@ local({
  const ray=new THREE.Raycaster(),p=new THREE.Vector2();let start;
  renderer.domElement.addEventListener('pointerdown',e=>start=[e.clientX,e.clientY]);renderer.domElement.addEventListener('pointerup',e=>{if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;const b=renderer.domElement.getBoundingClientRect();p.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(p,camera);if(sourceReviewActive()||cctPick(ray)||shoulderPick(ray))return;const hit=ray.intersectObjects([...targetGroups().values()].flat().filter(m=>m.visible),false)[0];if(hit){selected=displayIdentity(hit.object.userData.layer,hit.object.userData.key.slice(hit.object.userData.key.indexOf('|')+1));update();}});
  await load('skeletal');await switchTab('skeletal');
+ for(const b of document.querySelectorAll('[data-layer]'))b.disabled=false;
  // Compare static source surfaces in separate scenes. Never reparent or edit atlas meshes.
  const dialog=$('compareDialog'),plot=$('comparePlot'),part=$('comparePart'),side=$('compareSide');
  const choices={
@@ -948,7 +949,7 @@ local({
  }catch(e){status.textContent='Viewer failed: '+e.message+'. Check internet access and WebGL.';console.error(e);}
 })();
 )---"
-  layer_button <- function(id,label) tags$button(type='button',`data-layer`=id,`aria-pressed`='false',label)
+  layer_button <- function(id,label) tags$button(type='button',disabled=NA,`data-layer`=id,`aria-pressed`='false',label)
   view_button <- function(id,label) tags$button(type='button',`data-dir`=id,label)
   ui <- fluidPage(
     tags$head(tags$title('Vet Anatomy Lab'),

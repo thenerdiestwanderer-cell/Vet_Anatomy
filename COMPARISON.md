@@ -27,3 +27,26 @@ CAPTURES=../captures python check_comparison.py
 ```
 
 Set `CHROMIUM` to an existing Chromium executable or `ATLAS_URL` for another local port. The test checks the current surface inventory, nonblank panels, controls, laterality, mobile layout and return to the atlas. Inventory changes upstream may require a new review. These checks cover rendering and interaction only.
+
+## Muscle and tendon stress tests
+
+With the local app running as above, use Playwright 1.62 and Chromium for the browser checks. The test runner inserts assertions into the local page response for that session only. It grants the local app access to its Shiny WebSocket. Allow the CT download to finish on the first run.
+
+```sh
+python tests/browser.py groups ../groups.json
+python tests/browser.py surfaces ../surfaces.json
+```
+
+- **Groups** exercises each of the 11 filters at 100 camera aspect ratios (119 for All muscles, one for every selectable entry). Each case checks selection, isolation, focus, skeleton visibility, hiding and restoration, including ownership of generated tendon components. The test also checks that the layer buttons start disabled and attempts to open Muscles immediately.
+- **Surfaces** checks the geometry of all 115 atlas surfaces, 6 shoulder reconstructions, 20 calcaneal components, 12 experimental previews, 262 MusculoskeletalDog surfaces and 3 greyhound segmentations. It checks the 1.5 mm preview displacement limit and restoration of the original surfaces. For each surface, it renders 100 distinct directions to a WebGL target. Each 96 by 96 pixel silhouette must have at least one foreground pixel and leave its border clear. This isolates the geometry from material, lighting and occlusion. A thin surface can pass even if it is hard to see from some angles.
+
+To exercise the upstream muscle paths separately, check out the same GitHub revision as the viewer. Run the following in a Python environment with MuJoCo support.
+
+```sh
+python -m pip install mujoco==3.17.0 numpy==2.6.0
+git clone https://github.com/vittorione94/MusculoskeletalDog.git ../MusculoskeletalDog
+git -C ../MusculoskeletalDog checkout --detach 2e87897e78cc99ecfcab930869a5b68c0fb1605a
+python tests/paths.py ../MusculoskeletalDog/musculoskeletal_dog/models ../paths.csv
+```
+
+The path test evaluates 127 paths per variant (Millard and Sigmoid) at rest and in 99 seeded joint configurations. It checks finite outputs, path lengths against waypoint distances and agreement with actuator lengths and velocities. Both variants use the same sampled joint states. These synthetic poses test numerical behavior. They do not establish physiological movement, gait stability, collision clearance or anatomical accuracy. Each reported case counts once regardless of the number of assertions it contains.
