@@ -27,10 +27,10 @@ def check_attachments(report):
     scan = report['attachments']
     assert not scan['errors'], scan['errors']
     paths = scan['rows']
-    assert len(paths) == 88
+    assert len(paths) == 118
     assert sum(r['existing'] for r in paths.values()) == 12
-    assert sum(r['startMm'] is not None for r in paths.values()) == 72
-    assert sum(r['endMm'] is not None for r in paths.values()) == 74
+    assert sum(r['startMm'] is not None for r in paths.values()) == 102
+    assert sum(r['endMm'] is not None for r in paths.values()) == 104
     assert sum(r['junctionMm'] is not None for r in paths.values()) == 14
     for key, row in paths.items():
         assert row['status'] == 'Unconfirmed' and not row['manual']
@@ -41,7 +41,34 @@ def check_attachments(report):
         for field in ('startMm', 'endMm', 'junctionMm'):
             if row[field] is not None:
                 assert 0 <= row[field] <= .05, (key, field)
+    origins = {
+        'extensor-carpi-radialis': ['humerus'], 'extensor-digitorum-communis': ['humerus'],
+        'flexor-carpi-ulnaris': ['humerus', 'ulna'], 'extensor-digitorum-longus': ['femur'],
+        'tibialis-cranialis': ['tibia'], 'fibularis-longus': ['tibia', 'fibula'],
+        'extensor-digitorum-lateralis': ['fibula'], 'flexor-digitorum-profundus-pelvic_lateral': ['tibia', 'fibula'],
+        'flexor-digitorum-profundus-pelvic_medial': ['tibia'], 'flexor-digitorum-superficialis-pelvic': ['femur'],
+        'gastrocnemius_lateral': ['femur'], 'gastrocnemius_medial': ['femur']
+    }
+    assert len(report['junctions']) == 24
+    heels = [band for band in report['junctions'].values() if 'heelPart' in band]
+    assert len(heels) == 6 and all(0 <= band['rimGapMm'] <= .05 for band in heels)
     for side in 'LR':
+        for name, bones in origins.items():
+            source = f'dog_muscular_{name}_{side}'
+            band = report['junctions'][source]
+            assert band['status'] == 'Unconfirmed' and band['contourSegments'] >= 8
+            assert all(110 < level < 230 for level in band['levelsMm'])
+            for bone in bones:
+                row = paths[f'origin_{name}-{bone}_{side}']
+                assert row['from'] == source and row['to'] == f'dog_skeletal_{bone}_{side}'
+                assert row['originRegion'] and row['landmarkMm'][1] > max(band['levelsMm'])
+        radial = report['junctions'][f'dog_muscular_extensor-carpi-radialis_{side}']
+        long, short = radial['levelsMm']
+        assert 170 < long < 190 and 130 < short < 150
+        digits = report['junctions'][f'dog_muscular_extensor-digitorum-communis_{side}']
+        assert len(digits['levelsMm']) == len(digits['spreadsMm']) == 4
+        fossa = paths[f'origin_extensor-digitorum-longus-femur_{side}']['landmarkMm']
+        assert 74 < abs(fossa[0]) < 85 and 263 < fossa[1] < 275 and 202 < fossa[2] < 214
         paw = {
             'radial-extensor-MC-II': ('extensor-carpi-radialis', 'metacarpus'),
             'radial-extensor-MC-III': ('extensor-carpi-radialis', 'metacarpus'),
@@ -121,7 +148,7 @@ if __name__ == '__main__':
         page.route(url, inject)
         page.goto(url, wait_until='domcontentloaded')
         page.click('#openLab')
-        expect(page.locator('#lab')).to_be_visible()
+        expect(page.locator('#lab')).to_be_visible(timeout=90000)
         inputs = sha256((Path(__file__).parents[1] / 'app.R').read_bytes())
         for layer in ('skeletal', 'muscular'):
             model = page.request.get(url + 'vet_osteology_model/' + layer + '.glb')

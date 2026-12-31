@@ -13,9 +13,9 @@ def inventory(folder):
     movement = trials['movementSurfaces']
     paths = scan['attachments']
     existing = {k for k, v in paths['rows'].items() if v['existing']}
-    if (paths['errors'] or len(paths['rows']) != 88 or len(existing) != 12 or
+    if (paths['errors'] or len(paths['rows']) != 118 or len(existing) != 12 or
             not existing.issubset(atlas) or any(v['manual'] for v in paths['rows'].values())):
-        raise ValueError('Expected all 88 paths with the default landmarks.')
+        raise ValueError('Expected all 118 paths with the default landmarks.')
     if (scan['missing'] or len(atlas) != 256 or len(set(movement)) != 425 or
             len(movement) != 425 or sum(k.startswith('dog_muscular_') for k in atlas) != 141):
         raise ValueError('Inventory changed. Review the denominator before continuing.')
@@ -24,6 +24,12 @@ def inventory(folder):
     for name, data in paths['rows'].items():
         if name not in existing:
             yield ('Attachments', name, 'Generated', ' | '.join(data['flags']))
+    junctions = scan['junctions']
+    owners = {row['from'] for name, row in paths['rows'].items() if name.startswith('origin_')}
+    if len(junctions) != 24 or set(junctions) != owners or not owners.issubset(atlas):
+        raise ValueError('Expected 24 junctions paired with their origins.')
+    for name, row in junctions.items():
+        yield ('Junctions', name, row['method'], '')
     for name in movement:
         yield ('Movement', name, 'MusculoskeletalDog', '')
 
@@ -60,7 +66,7 @@ if __name__ == '__main__':
     if reviewed - all_ids:
         raise ValueError('Unexpected structure')
     ok = True
-    for group in ['Atlas', 'Attachments', 'Movement']:
+    for group in ['Atlas', 'Attachments', 'Junctions', 'Movement']:
         ids = {k for k in all_ids if k[0] == group}
         count = len(reviewed & ids)
         need = math.ceil(.96 * len(ids))

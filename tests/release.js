@@ -54,13 +54,32 @@ window.testLab = async ({seed, names, cases}) => {
       if(!r.existing)r.geometry.dispose();
     }
   }
-  check(rims.length===146,'terminal rings');
+  check(rims.length===206,'terminal rings');
   // A correct count or zero group distance alone cannot detect a wrong toe.
   // Compare each fitted component's bounding center with the measured atlas.
   const centers={II:[60.8,18.5,228],III:[65.7,4.1,230],IV:[74.5,8,229],V:[79.5,8,207]};
   const distal={II:[74.9,17.1,271.9],III:[79.6,6.7,261.6],IV:[86.8,5.1,265.6],V:[90.5,18.3,277.2]};
   const middle={II:[73.3,19,276.7],III:[79.4,9.1,268.6],IV:[87.2,7.4,272.7],V:distal.V};
   for(const [key,paw] of paws){
+    const {trace,rgb}=paw.band;
+    check(trace.length>=16&&trace.length%2===0&&trace.every(v=>Number.isFinite(v.length())),'missing contour '+key);
+    check(rgb.length===paw.proximal.attributes.position.count*3&&rgb.every(Number.isFinite),'band colors '+key);
+    const shades=rgb.filter((_,i)=>i%3===1);
+    check(Math.min(...shades)<.05&&Math.max(...shades)>.52&&shades.some(v=>v>.15&&v<.45),'no graded transition '+key);
+    if(paw.heel){
+      const g=paw.heel.geometry,tri=new THREE.Triangle(),source=meshes.get(paw.heel.part).userData.source;
+      check(g.attributes.position.count===source.attributes.position.count,'heel topology');
+      for(let i=0;i<g.index.count;i+=3){
+        tri.setFromAttributeAndIndices(g.attributes.position,g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2));
+        check(tri.getArea()>0,'collapsed heel face '+key);
+      }
+      check(g.attributes.position.array.every((x,i)=>i<12*24*3||x===source.attributes.position.array[i]),'heel moved');
+    }
+    const surface=auditGeometry(paw.origins[0].stump,MeshBVH);
+    for(const v of trace){
+      check(surface.boundsTree.closestPointToPoint(v.clone().multiplyScalar(1000)).distance<.001,'floating trace '+key);
+    }
+    surface.dispose();
     for(const r of paw.branches){
       if(!r.toe)continue;
       const fore=paw.region==='paw',toe=r.name.split('-').pop();
@@ -91,6 +110,23 @@ window.testLab = async ({seed, names, cases}) => {
     check(tail.geometry===tail.userData.source&&meshes.get(hind).geometry===meshes.get(hind).userData.source,'restore hind');
     await change('Review','dog_muscular_brachialis_'+side);
   }
+  for(const side of ['L','R'])for(const region of ['rootsFore','rootsHind']){
+    attachments.value=region+'_'+side;attachments.onchange();
+    check(routes.length===(region==='rootsFore'?4:11),'origin count');
+    for(const r of routes){
+      slip.value=r.key;selectSlip();
+      const m=meshes.get(r.from);
+      check(m.geometry===paws.get(r.from).unmounted&&meshes.get(r.to).visible,'origin context '+r.key);
+      $('focusBand').click();
+      check(contour.visible&&paws.get(r.from).band.bounds.containsPoint(orbit.target),'junction focus');
+      $('showBoundary').click();check(!contour.visible,'hide trace');$('showBoundary').click();
+      $('focusFoot').click();check(orbit.target.distanceTo(r.end)<1e-7,'origin focus');
+      $('showLinks').click();check(!contour.visible&&m.geometry===m.userData.source,'raw surface '+r.key);
+      $('showLinks').click();
+    }
+  }
+  await change('Review','dog_muscular_brachialis_L');
+  check(!contour.visible&&!links.children.length,'clear origin view');
   trials('Review',()=>{
     const size=1+random()*80,sep=(random()-.5)*size;
     const a=new THREE.Mesh(new THREE.BoxGeometry(size,size,size));

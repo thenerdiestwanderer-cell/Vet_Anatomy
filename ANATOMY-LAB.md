@@ -14,6 +14,51 @@ Select a bone or muscle in the atlas before opening **Anatomy lab** to inspect t
 
 The study cards are provisional. Compare the dog-specific sections in the [NC State dissection guide](https://ncstate.pressbooks.pub/unit2musculoskeletal/) and [Minnesota lab guide](https://open.lib.umn.edu/dogcatanatomylabguide/). A regional artery list does not establish each muscle's blood supply. Treat origins, insertions, layers and branch assignments as review targets.
 
+## Muscle–tendon junctions and origins
+
+In **Review → Tendon attachments**, choose **Forelimb origins and junctions** or **Hindlimb origins and junctions**, then choose a side and a structure. **Zoom to junction** focuses the red-to-ivory transition. Turn **Trace estimated junction** off to see the surface underneath. **Zoom to origin** shows the selected connection in teal. **Fit view** shows the whole unit. Switch off **Show estimated paths** to compare against the original surface. From a paw insertion, **Zoom to junction** opens that muscle's origin view.
+
+This preview covers three forearm and nine lower hindlimb muscles or heads per side. The 30 origin connections represent sample locations on broad attachments. Their width, thickness, course and exact bone footprints are estimates. Bones and muscle bellies can still overlap in the source. A continuous connection can be in the wrong anatomical place.
+
+### Evidence for the transition
+
+The [canine cadaver study of 68 thoracic limbs](https://pmc.ncbi.nlm.nih.gov/articles/PMC10561507/) measured tendons from the myotendinous junction to insertion. Table 2 reports the following lengths. The shorter and longer radial tendons share the same imported muscle surface.
+
+| Tendon | Mean ± SD in mm |
+| --- | --- |
+| Radial carpal extensor to metacarpal II | 137.9 ± 17.8 |
+| Radial carpal extensor to metacarpal III | 90.8 ± 13.0 |
+| Common digital extensor to II | 191.5 ± 19.0 |
+| Common digital extensor to III | 242.5 ± 24.2 |
+| Common digital extensor to IV | 254.7 ± 24.6 |
+| Common digital extensor to V | 209.3 ± 20.7 |
+
+For each side, the app approximates the olecranon-to-styloid distance using the extrema of the ulna in the pinned pose. It scales the published lengths and SD by this distance divided by the study mean of 214.6 mm. It subtracts the modeled length of the distal slip and follows the remaining distance proximally along section centers. Surface position interpolates between slips. The contour marks the midpoint of an illustrative blend. It does not separate individual fascicles. The scaled SD describes specimen variation. It is separate from the rendering width.
+
+For the other ten muscles or heads per side, the starting level comes from the local taper on the retained mesh. The [thoracic limb](https://pmc.ncbi.nlm.nih.gov/articles/PMC2644772/) and [pelvic limb](https://pmc.ncbi.nlm.nih.gov/articles/PMC2644771/) greyhound dissections report muscle belly, fascicle and tendon lengths separately. The short fibularis longus belly and long digital flexor tendons illustrate why one common cutoff would be misleading. Those studies give context for proportions. The taper settings in `app.R` are manual fits to this atlas. No study supplied exact coordinates for this individual.
+
+[Canine gastrocnemius ultrasound](https://pmc.ncbi.nlm.nih.gov/articles/PMC6131973/) shows superficial and central aponeuroses. The [comparative canine fascia study](https://pmc.ncbi.nlm.nih.gov/articles/PMC6875949/) describes regional differences in fascial layers. The blend represents muscle approaching tendon and a surface sheet where applicable. It does not reconstruct a separate fascia layer or internal fiber insertions. The long caudal band on the lateral deep flexor reflects the broad tendinous expansion described in the NC State guide.
+
+### Origin landmarks
+
+| Muscle or head | Region used for the preview | Limit |
+| --- | --- | --- |
+| Radial carpal extensor | Lateral supracondylar crest of humerus | Shared belly |
+| Common digital extensor | Lateral humeral epicondyle | Four distal slips |
+| Ulnar carpal flexor | Medial humeral epicondyle and olecranon | Two origins on a single imported belly |
+| Long digital extensor | Femoral extensor fossa, approaching via lateral proximal tibia | Tibial groove and tendon sheath need review |
+| Cranial tibial | Cranial border of proximal tibia | Broad attachment sampled once |
+| Fibularis longus | Adjacent proximal tibia and fibula | Lateral collateral ligament contribution omitted |
+| Lateral digital extensor | Proximal lateral fibula | Small belly retained at its native distal taper |
+| Lateral deep digital flexor | Caudolateral tibia and proximal fibula | Interosseous membrane omitted |
+| Medial deep digital flexor | Caudal proximal tibia | Broad attachment sampled once |
+| Superficial digital flexor | Lateral femoral supracondylar tuberosity | Shares the origin region with the lateral gastrocnemius |
+| Medial and lateral gastrocnemius | Corresponding femoral supracondylar tuberosities | Fabellar relationships need review |
+
+Landmarks follow the canine sections of the [NC State forearm](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__-2/) and [crus](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-5-muscles-of-the-crus-craniolateral-and-caudal-groups/) dissection guides. The [lateral digital extensor entry](https://vetomica.com/library/canis/s/lateral-digital-extensor-pelvic-limb) provides a secondary reference for the proximal fibula. The [source generator](https://github.com/Ketbome/vet-atlas/blob/bdd9439cb8384e54a0644916c8dcb2d1fb11dedb/scripts/build-dog-muscular.ts#L1137-L1219) explains the simplified forearm geometry.
+
+The exported `junctions` records contain model Y coordinates in millimetres, scaled SD where available, visualization half-width and contour count. The six refitted heel components also report the maximum gap across 24 proximal rim vertices each. The original atlas audit remains available independently. The movement model and fiber fields keep their own source geometry.
+
 ## Inspect the tendon attachments
 
 In **Muscles**, **Estimated carpus and forepaw tendons** and **Estimated hock and hind paw tendons** start on. Each also controls its own estimates in Dissect and Study. Turn one off to see the original distal strands. The experimental shape control restores the source superficial flexor route in Muscles. A manual heel edit disables the hind paw estimate for that side so the model cannot mix two heel positions. Fibers, the source scan and model comparison retain the original meshes. Move uses its own rig.
@@ -37,7 +82,7 @@ The [source hindlimb generator](https://github.com/Ketbome/vet-atlas/blob/bdd943
 
 Each digital branch targets a connected piece traced from a landmark on the phalanges mesh. The hind paw has four distal targets and four middle targets across seven pieces. On digit V the middle and distal regions share one surface. The tests check relative positions in that region, but the mesh cannot verify the boundary. The scan checks each terminal rim against its assigned piece, tests for contact with other phalanges and checks for shaft crossings within each paw. At a deliberate branch it checks the child shaft against its parent after excluding the fitted terminal rim. Distinct pieces and a close geometric fit do not confirm clinical digit identity or the exact extensor process.
 
-**Check atlas** preserves the source findings and adds an `attachments` section to the report. It checks 76 new segments and 12 existing heel paths. For the 146 fitted ends it records the largest vertex distance on each rim in millimetres. For the 14 head-to-trunk joins it measures nearest surface separation. The app flags gaps over 0.05 mm, zero-area faces and intersections between skeletal triangles and the shaft. Shaft checks exclude caps and faces touching the terminal rings. Contact is built into the geometry, and these checks cannot rule out containment, near-end clipping or soft tissue overlap.
+**Check atlas** preserves the source findings and adds an `attachments` section to the report. It checks 106 new segments and 12 existing heel paths. For the 206 fitted ends it records the largest vertex distance on each rim in millimetres. For the 14 head-to-trunk joins it measures nearest surface separation. The app flags gaps over 0.05 mm, zero-area faces and intersections between skeletal triangles and the shaft. Shaft checks exclude caps and faces touching the terminal rings. Contact is built into the geometry, and these checks cannot rule out containment, near-end clipping or soft tissue overlap.
 
 ## Interpreting geometry checks
 
@@ -51,16 +96,16 @@ New atlas downloads use [Vet Atlas bdd9439](https://github.com/Ketbome/vet-atlas
 
 ## Release procedure
 
-Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 516 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
+Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 556 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
 
 ```sh
 python tests/integration.py
-python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 2416973191
+python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 3652233907
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result
 ```
 
-The integration test drives the visible controls without injecting code. It cycles through all twelve attachment views, switches between source and estimate, and checks cleanup on entering Move. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
+The integration test drives the visible controls without injecting code. It cycles through all sixteen attachment views, switches between source and estimate, and checks cleanup on entering Move. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
 
 Choose one fresh random 32-bit seed before a future release run, save it and use it to reproduce failures. The example seed reproduces this preview. Use a new output directory. The browser suite injects assertions into a local response. The app itself exposes no test interface.
 
@@ -70,7 +115,7 @@ Require a one-sided exact binomial lower bound of at least 96% **in each family*
 
 ### Independent anatomy requirement
 
-The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 73 of the 76 new attachment segments and 408 of the 425 movement surfaces. The new preview has a separate 96% requirement so its small size cannot mask a lack of review. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
+The confirmation script creates a private CSV on first use. It fails closed until there is evidence for at least 246 of the 256 atlas entries, 102 of the 106 additional attachment segments, all 24 junctions and 408 of the 425 movement surfaces. Each group must reach 96% separately. Even 23 of 24 junctions would fall below that cutoff. The 12 heel paths already count in the atlas. Use the default heel landmarks for release checks. Reference-only CT inputs and duplicate display modes are excluded. The revision field binds the ledger to the app and the two loaded atlas files. The movement archive revision is pinned in the app.
 
 For each confirmed row, record an independent specimen or dissection reference with a stable locator, the specific landmarks checked on this geometry, reviewer and date. Review identity, side, shape, and applicable attachments and course. Resolve flags and disagreements. Set `independent` to `yes` and `decision` to `confirmed` only after that assessment. The script checks record completeness and counts. A reviewer must establish that the evidence is genuinely independent and adequate. Study text, simulation agreement, solver outputs and repeated views cannot establish this on their own. Keep the pull request in draft while either requirement is unmet.
 
@@ -108,10 +153,18 @@ Independent confirmations remain at zero for all three inventories. Keep the pul
 
 ## Hock and hind paw results
 
-Seed 2416973191 gave 300/300 passes in each of Review, Fibers, Move, Dissect and Study. The simultaneous lower bound was 98.48% per family. The regressions passed all 51,600 renders, 25,400 movement path evaluations, 1,119 interaction cases, the comparison checks and all twelve attachment views.
+Seed 2416973191 gave 300/300 passes in each of Review, Fibers, Move, Dissect and Study. The simultaneous lower bound was 98.48% per family. The regressions passed all 51,600 renders, 25,400 movement path evaluations, 1,119 interaction cases, the comparison checks and all sixteen attachment views.
 
 The scan flagged none of the 88 paths. All 1,088 sampled vertices around the ends of the 34 hind paw paths were within 0.001 mm of their assigned surfaces. The 256 source records matched the forepaw scan, including its 39 entries flagged for review.
 
 When a test substituted digit IV's path for digit V, every grouped distance was below 0.001 mm. The individual target checks caught all four errors. The gaps on the hind paw were 9.51 mm for the long extensor, 13.99 mm for the deep flexor and 8.92 mm for the superficial flexor. The forepaw extensor gap was 18.70 mm.
 
 **Hold main.** Independent confirmations remain at 0/256 atlas entries, 0/76 additional attachment segments and 0/425 movement surfaces.
+
+## Bilateral junction and origin results
+
+Seed 3652233907 gave 300/300 passes in each of the five software families with a simultaneous lower bound of 98.48% per family. The regressions passed 55,600 renders, 25,400 path evaluations, 1,119 interaction cases, the comparison checks and all sixteen attachment views.
+
+All 118 paths passed the geometric checks. The 30 origin connections had maximum sampled rim gaps below 0.001 mm. The six proximal heel adjustments also passed this tolerance. The endpoints of the 88 prior paths and all 256 source records matched the hind paw report. Its 39 source flags remain visible. The broader limb audit found 11 source origin distances over 5 mm outside the new fits. Priorities include superficial pectorals, gracilis, caudal sartorius, tensor fasciae latae, popliteus and the right superficial gluteal. Confirm fascial and indirect attachments before interpreting these distances.
+
+**Hold main.** No independent confirmations were recorded in any of the four groups.
