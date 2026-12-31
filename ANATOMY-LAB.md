@@ -4,6 +4,8 @@ Use R 4.0+ with Shiny and a WebGL2 browser. From the checkout run `source("app.R
 
 ## What to explore
 
+Select a bone or muscle in the atlas before opening **Anatomy lab** to inspect that surface in Review. For a grouped gastrocnemius, Review opens the medial head on the selected side. Choose a specific head in the atlas source review to open it directly. Move selects a joint in the corresponding region when available. Its example pair can differ from the selected muscle. Opening the left calf CT comparison from Dissect keeps your section, hidden surfaces and local photo in the underlying lab until you close it.
+
 - **Review** shows a muscle or candidate alongside its target bones or adjacent tendon segments. Choose **Check atlas** to examine the loaded rest geometry and **Save report** for the full JSON. The first check uses [three-mesh-bvh 0.8.3](https://github.com/gkjohnson/three-mesh-bvh/tree/v0.8.3). Allow a minute or more on slower machines.
 - **Fibers** isolates each available head. The 115 original surfaces retain their positions. Short line segments follow the estimated direction field, with a smooth color transition driven by the fourth fiber attribute. Candidates without that field have no synthetic fibers. The fascia lata region in Move uses a named source surface. Separate aponeurosis geometry remains unavailable.
 - **Move** uses the [pinned MusculoskeletalDog model](https://github.com/vittorione94/MusculoskeletalDog/tree/2e87897e78cc99ecfcab930869a5b68c0fb1605a). Select either side, adjust the joint, or play a cycle. XML joint frames and SKN weights drive the bones and soft tissue. Rust and teal identify examples of opposing actions. The rust readout measures change in straight endpoint distance. It omits wrapping, muscle force and activation. The three gaits illustrate timing without contact dynamics or clinical calibration.
@@ -24,13 +26,16 @@ New atlas downloads use [Vet Atlas bdd9439](https://github.com/Ketbome/vet-atlas
 
 ## Release procedure
 
-Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 418 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
+Use the existing [regression instructions](COMPARISON.md) for the 11 interaction groups, 418 surfaces, two path models and the comparison smoke test. Run those checks on the same revision and require clean results. For the new suite, start a fresh instance of that checkout on port 3847 or set `ATLAS_URL`. Use the pinned Millard XML and its assets. Python dependencies are Playwright with Chromium, Pillow, NumPy and MuJoCo. The generation and browser steps can use different Python environments.
 
 ```sh
+python tests/integration.py
 python tests/oracle.py ../MusculoskeletalDog/musculoskeletal_dog/models/dog_muscles_Millard.xml ../cases.json 1882961574
 python tests/release.py ../cases.json ../qa-result
 python tests/confirmation.py ../qa-result
 ```
+
+The integration test drives the visible controls without injecting code. It simulates one failed movement download and one failed CT surface request, then checks retry behavior, mobile return, local photo cleanup and selection across views. The expected failures are confined to the test browser. Screenshots go to `../integration-captures` unless you set `CAPTURES`.
 
 Choose one fresh random 32-bit seed before a future release run, save it and use it to reproduce failures. The example seed reproduces this preview. Use a new output directory. The browser suite injects assertions into a local response. The app itself exposes no test interface.
 
@@ -53,3 +58,9 @@ The existing suite passed 1,119 interaction scenarios, 41,800 surface renders, 2
 The rest scan recorded 582 intersecting surface pairs and 44 bone gaps over 5 mm across 39 entries. All 40 modeled continuity comparisons had contact to the reported precision. The forelimb checklist found 10 absent groups. Review the left biceps brachii and brachialis at the ulna first. Their minimum gaps were 5.223 mm and 8.159 mm respectively. The left triceps long head also merits inspection at 4.18 mm despite falling below the flag threshold.
 
 **Hold main.** Independent confirmations are 0/256 in the atlas and 0/425 in the movement model. These are counts of documented evidence, not counts of incorrect structures.
+
+## Integration rerun
+
+A clean cache start downloaded both GLBs, the movement archive and the greyhound CT archive from the published preview. The corrected build passed the cross-view browser test, including recovery from the two simulated network errors. Additional checks covered both shoulder and source audit exports, six original calf selections, experimental previews, isolation, hide and undo, and loading a local STL before opening comparison.
+
+The rerun used seed 1550035501. Each family again passed 300/300. The maximum sampled vertex error against MuJoCo was below 0.000244 mm. The exported rest geometry report matched the previous report byte for byte. The independent confirmation requirement remains unmet.
