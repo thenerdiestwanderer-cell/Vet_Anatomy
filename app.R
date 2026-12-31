@@ -1,4 +1,4 @@
-# Vet Anatomy Lab V0.11 | model comparison prototype (R 4.0+)
+# Vet Anatomy Lab V0.12 | anatomy review preview (R 4.0+)
 # For private, noncommercial evaluation only; model licensing is mixed.
 if (!requireNamespace('shiny', quietly=TRUE)) install.packages('shiny', repos='https://cloud.r-project.org')
 if (!requireNamespace('shiny', quietly=TRUE)) stop('Shiny is required.')
@@ -16,7 +16,7 @@ local({
     if (valid(target)) return(TRUE)
     tmp <- tempfile(fileext='.glb'); on.exit(unlink(tmp))
     ok <- tryCatch({
-      code <- download.file(paste0('https://raw.githubusercontent.com/Ketbome/vet-atlas/main/public/models/dog/', name), tmp, mode='wb', quiet=TRUE)
+      code <- download.file(paste0('https://raw.githubusercontent.com/Ketbome/vet-atlas/bdd9439cb8384e54a0644916c8dcb2d1fb11dedb/public/models/dog/', name), tmp, mode='wb', quiet=TRUE)
       identical(as.integer(code), 0L) && valid(tmp) && file.copy(tmp, target, overwrite=TRUE)
     }, error=function(e) { message(conditionMessage(e)); FALSE })
     if (!ok && required) stop('Could not download skeletal.glb. Check internet access and try again.')
@@ -47,6 +47,13 @@ local({
     paste0('./vet_osteology_model/', prefix)
   }
   modules <- tryCatch(cache_modules(), error=function(e) 'https://cdn.jsdelivr.net/npm/three@0.170.0/')
+  # Optional collision checks. The atlas still works offline without the module.
+  bvh <- 'three-mesh-bvh-0.8.3.js'
+  tmp <- tempfile(tmpdir=folder)
+  if (!file.exists(file.path(folder, bvh))) tryCatch({
+    if (download.file('https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js',
+                      tmp, mode='wb', quiet=TRUE) == 0L) file.rename(tmp, file.path(folder, bvh))
+  }, error=function(e) message(conditionMessage(e)), finally=unlink(tmp))
   # Fetch comparison assets only on request. Keep the original atlas cache intact.
   revision <- '2e87897e78cc99ecfcab930869a5b68c0fb1605a'
   sources <- list(
@@ -104,7 +111,7 @@ local({
  scene.add(new THREE.HemisphereLight(0xffffff,0x687583,2.1));
  for(const p of [[-2,3,2],[2,2,-3]]){const l=new THREE.DirectionalLight(0xffffff,2);l.position.set(...p);scene.add(l);}
  const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(w&&h){renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}};
- new ResizeObserver(resize).observe(host);resize();renderer.setAnimationLoop(()=>{if($('compareDialog').open)return;controls.update();renderer.render(scene,camera);});
+ new ResizeObserver(resize).observe(host);resize();renderer.setAnimationLoop(()=>{if($('compareDialog').open||$('lab').open)return;controls.update();renderer.render(scene,camera);});
  const names={skeletal:'Skeletal & Joint Anatomy',muscular:'Musculature'};
  const categories={bones:'Bones',sesamoids:'Sesamoid bones',cartilage:'Cartilage',menisci:'Menisci',ligaments:'Ligaments',joint_capsules:'Joint capsules',intervertebral_discs:'Intervertebral discs'};
  const tabs={skeletal:['bones','sesamoids','cartilage','menisci','ligaments','joint_capsules','intervertebral_discs'],muscular:[]};
@@ -572,7 +579,7 @@ local({
     ['Quadriceps heads',['rectus-femoris','vastus-lateralis','vastus-medialis','vastus-intermedius'].filter(k=>bilateral(muscle,m+'quadriceps-femoris_'+k)).length+'/4 bilateral heads'],
     ['Gastrocnemius heads',['medial','lateral'].filter(k=>bilateral(muscle,m+'gastrocnemius_'+k)).length+'/2 bilateral heads'],
     ['Triceps heads',['long','lateral','medial','accessory'].filter(k=>bilateral(muscle,m+'triceps-brachii_'+k)).length+'/4 bilateral heads'],
-    ['Missing priority forelimb muscles',['subscapularis','teres-major','teres-minor','coracobrachialis','anconeus','flexor-carpi-radialis','pronator-teres','supinator','triceps-brachii_accessory'].filter(k=>!bilateral(muscle,m+k)).join(', ')||'None in this checklist'],
+    ['Missing forelimb muscles (source only)',['subscapularis','teres-major','teres-minor','coracobrachialis','anconeus','flexor-carpi-radialis','pronator-teres','supinator','triceps-brachii_accessory'].filter(k=>!bilateral(muscle,m+k)).join(', ')||'None in this checklist'],
     ['Distal tendon coverage','Source hindlimb CT ends near tarsus; full digital insertions not represented'],
     ['Common calcaneal tendon','Composite pathway not verified; width preview is not a reconstruction']
    ])
@@ -738,6 +745,30 @@ local({
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(bytes.slice(16,16+12*n).buffer),3));
   g.setIndex(new THREE.BufferAttribute(new Uint32Array(bytes.slice(offset,offset+12*faces).buffer),1));
+  // Retain the sparse vertex weights separately from the static reference mesh.
+  const binds=[],sum=new Float64Array(n);
+  let cur=offset+12*faces;
+  for(let b=0;b<data.getInt32(12,true);b++){
+   const name=new TextDecoder().decode(bytes.subarray(cur,cur+40)).split('\0')[0];
+   const bind=new THREE.Vector3(-data.getFloat32(cur+44,true),data.getFloat32(cur+48,true),-data.getFloat32(cur+40,true));
+   if(Math.abs(data.getFloat32(cur+52,true))!==1)throw Error('Unsupported SKN bind rotation');
+   const count=data.getInt32(cur+68,true);
+   cur+=72;
+   if(count<0||cur+8*count>bytes.length)throw Error('Invalid SKN binding');
+   const ids=new Uint32Array(bytes.slice(cur,cur+4*count).buffer);
+   const weights=new Float32Array(bytes.slice(cur+4*count,cur+8*count).buffer);
+   for(let i=0;i<count;i++){
+    if(ids[i]>=n||!Number.isFinite(weights[i]))throw Error('Invalid SKN weight');
+    sum[ids[i]]+=weights[i];
+   }
+   binds.push({name,ids,weights,bind});
+   cur+=8*count;
+  }
+  for(const {ids,weights} of binds)for(let i=0;i<ids.length;i++){
+   if(sum[ids[i]]<=0)throw Error('Empty SKN binding');
+   weights[i]/=sum[ids[i]];
+  }
+  g.binds=binds;
   g.computeVertexNormals();
   return g;
  }
@@ -751,7 +782,7 @@ local({
   const model=Object.keys(zip).find(f=>f.endsWith('/models/dog_muscles_Millard.xml'));
   if(!model)throw Error('Model definition missing');
   const doc=new DOMParser().parseFromString(strFromU8(zip[model]),'application/xml');
-  const dog={bones:new Map(),muscles:new Map()};
+  const dog={doc,bones:new Map(),muscles:new Map()};
   for(const node of doc.querySelectorAll('asset mesh[file], skin[material="muscle"]')){
    const bone=node.tagName==='mesh',key=node.getAttribute('name');
    const bytes=zip[model.split('/models/')[0]+'/'+node.getAttribute('file').slice(3)];
@@ -917,7 +948,7 @@ local({
    if(!board)setupBoard();
    if(!dog){
     $('compareNote').textContent='Loading the atlas and MusculoskeletalDog (18 MiB on first use)…';
-    await load('muscular');dog=await getDog();
+    await load('muscular');await loadRig();
    }
    if(addCT){
     $('compareNote').textContent='Loading the original greyhound archive. The first download may take several minutes.';
@@ -944,6 +975,684 @@ local({
  };
  $('sameScale').onchange=drawComparison;
  $('showCT').onchange=refreshComparison;
+// Study notes and target bones are hypotheses for review. Keep this in app.R for source(url).
+ const chapters={
+  "9": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-3-extrinsic-thoracic-limb-muscles-mm/",
+  "10": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__/",
+  "11": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__-2/",
+  "22": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-4-muscles-and-ligaments-of-the-neck-and-back/",
+  "23": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/thoracic-wall/",
+  "24": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-3-abdominal-wall-myology/",
+  "25": "https://open.lib.umn.edu/dogcatanatomylabguide/chapter/removal-skinning-and-superficial-structures/",
+  "30": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-2-muscles-of-the-pelvis-and-thigh-caudal-and-medial-thigh/",
+  "32": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-4-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/",
+  "33": "https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-5-muscles-of-the-crus-craniolateral-and-caudal-groups/"
+};
+ const regions={
+  9:['Axillary and cervical branches','Loss of the muscular sling can change scapular position.'],
+  10:['Subscapular and brachial branches','Compare shoulder stability and elbow motion with the other side.'],
+  11:['Median and interosseous branches','Loss of carpal or digital extension may accompany radial nerve injury.'],
+  22:['Segmental spinal and cervical branches','Compare posture and muscle symmetry along the spine.'],
+  23:['Phrenic branches','Diaphragm dysfunction may compromise ventilation.'],
+  24:['Epigastric and segmental branches','The linea alba is a landmark for ventral abdominal entry.'],
+  25:['Maxillary and facial branches','Compare left and right masticatory muscle bulk.'],
+  30:['Femoral and caudal gluteal branches','Compare medial and caudal thigh bulk during a lameness exam.'],
+  32:['Gluteal and femoral branches','Reduced thigh bulk can accompany chronic hip or stifle disease.'],
+  33:['Popliteal and tibial branches','Loss of calcaneal tendon support may lower the hock during stance.']
+ };
+ // Examples of arterial contributors for study, not an exhaustive vascular map.
+ const arteries={
+  'pectorales_superficiales':'External thoracic','pectorales_profundus':'Lateral thoracic',
+  'latissimus-dorsi':'Thoracodorsal','teres-major':'Thoracodorsal and subscapular',
+  'subscapularis':'Subscapular','deltoideus_scapular':'Caudal circumflex humeral',
+  'deltoideus_acromial':'Caudal circumflex humeral','triceps-brachii_long':'Deep brachial',
+  'triceps-brachii_lateral':'Deep brachial','triceps-brachii_medial':'Deep brachial and collateral ulnar',
+  'biceps-brachii':'Bicipital branch'
+ };
+ const guide=new Map();
+ // Name | reading | approximate depth | bone targets | origin | insertion | action | nerve
+ for(const row of `gluteus-medius|32|2|os-coxae femur|Gluteal surface of ilium|Greater trochanter|Extend and abduct hip|Cranial gluteal
+gluteus-superficialis|32|1|sacrum femur|Sacrum and sacrotuberous ligament|Third trochanter|Extend and abduct hip|Caudal gluteal
+gluteus-profundus|32|3|os-coxae femur|Ilium and ischiatic spine|Greater trochanter|Abduct and medially rotate hip|Cranial gluteal
+tensor-fasciae-latae|32|1|os-coxae -|Tuber coxae and gluteal fascia|Fascia lata|Tense fascia lata and flex hip|Cranial gluteal
+biceps-femoris|30|1|os-coxae tibia,tarsus,patella|Ischiatic tuberosity and sacrotuberous ligament|Patella, tibia and calcaneal tuber via fascia|Extend hip and hock, stifle action varies by part|Sciatic and caudal gluteal
+semitendinosus|30|1|os-coxae tibia,tarsus|Ischiatic tuberosity|Medial tibia and calcaneal tuber via fascia|Extend hip and hock, flex stifle|Sciatic
+semimembranosus|30|2|os-coxae femur,tibia|Ischiatic tuberosity|Distal medial femur and medial tibial condyle|Extend hip and influence stifle position|Sciatic
+gracilis|30|1|os-coxae tibia,tarsus|Pelvic symphysis|Medial tibia and calcaneal tuber via fascia|Adduct limb and flex stifle|Obturator
+sartorius_cranial|30|1|os-coxae patella|Iliac crest|Patella via fascia|Flex hip and extend stifle|Femoral
+sartorius_caudal|30|1|os-coxae tibia|Ventral iliac spine|Medial proximal tibia|Flex hip and stifle|Femoral
+quadriceps-femoris_rectus-femoris|32|2|os-coxae patella|Ilium cranial to acetabulum|Patella, then tibial tuberosity via patellar ligament|Extend stifle and flex hip|Femoral
+quadriceps-femoris_vastus-lateralis|32|2|femur patella|Proximal lateral femur|Patella, then tibial tuberosity via patellar ligament|Extend stifle|Femoral
+quadriceps-femoris_vastus-medialis|32|2|femur patella|Proximal medial femur|Patella, then tibial tuberosity via patellar ligament|Extend stifle|Femoral
+quadriceps-femoris_vastus-intermedius|32|3|femur patella|Cranial femoral shaft|Patella, then tibial tuberosity via patellar ligament|Extend stifle|Femoral
+iliopsoas|32|3|os-coxae,vertebra-l1 femur|Ilium and lumbar vertebrae|Lesser trochanter|Flex hip|Femoral and lumbar branches
+pectineus|30|2|os-coxae femur|Iliopubic eminence and prepubic tendon|Distomedial femur|Adduct limb|Obturator
+adductor|30|2|os-coxae femur|Pubis and ischium|Caudal femur|Adduct limb|Obturator
+obturator-externus|32|3|os-coxae femur|Ventral rim of obturator foramen|Trochanteric fossa|Rotate hip laterally|Obturator
+obturator-internus|32|3|os-coxae femur|Pelvic surface around obturator foramen|Trochanteric fossa|Rotate hip laterally|Nerve to internal obturator
+gemelli|32|3|os-coxae femur|Lateral ischium|Trochanteric fossa|Rotate hip laterally|Sacral plexus branches
+quadratus-femoris|32|3|os-coxae femur|Ventral ischium|Intertrochanteric crest|Rotate hip laterally|Nerve to quadratus femoris
+gastrocnemius_lateral|33|1|femur tarsus|Lateral femoral supracondylar tuberosity|Calcaneal tuber via gastrocnemius tendon|Extend hock and flex stifle|Tibial
+gastrocnemius_medial|33|1|femur tarsus|Medial femoral supracondylar tuberosity|Calcaneal tuber via gastrocnemius tendon|Extend hock and flex stifle|Tibial
+flexor-digitorum-superficialis-pelvic|33|2|femur tarsus,phalanges-pelvic|Lateral femoral supracondylar tuberosity|Calcaneal tuber and middle phalanges II–V|Flex digits and extend hock|Tibial
+flexor-digitorum-profundus-pelvic_lateral|33|3|fibula,tibia phalanges-pelvic|Caudal fibula and tibia|Distal phalanges II–V|Flex distal digital joints|Tibial
+flexor-digitorum-profundus-pelvic_medial|33|3|tibia phalanges-pelvic|Caudal proximal tibia|Distal phalanges II–V via common tendon|Flex distal digital joints|Tibial
+popliteus|33|3|femur tibia|Lateral femoral condyle|Caudomedial proximal tibia|Medially rotate leg and flex stifle|Tibial
+tibialis-cranialis|33|1|tibia metatarsus|Proximal lateral tibia|Medial metatarsal bases|Flex hock|Deep fibular
+extensor-digitorum-longus|33|2|femur phalanges-pelvic|Extensor fossa of femur|Distal phalanges II–V|Extend digits and flex hock|Deep fibular
+fibularis-longus|33|1|fibula,tibia metatarsus,tarsus|Proximal tibia and fibula|Plantar tarsus and metatarsal bases|Flex hock and pronate paw|Superficial fibular
+extensor-digitorum-lateralis|33|2|fibula phalanges-pelvic|Proximal fibula|Digit V via extensor tendon|Extend lateral digit|Deep fibular
+diaphragm|23|3|sternum_xiphoid,vertebra-l1 -|Lumbar crura, ribs and xiphoid|Central tendon|Inspire by expanding thorax|Phrenic
+epaxial|22|3|- -|Multiple pelvic and vertebral attachments|Vertebrae, ribs and skull depending on segment|Extend and laterally flex spine|Dorsal spinal branches
+rectus-abdominis|24|2|sternum_xiphoid os-coxae|Sternum and costal cartilages|Pubis via prepubic tendon|Compress abdomen and flex trunk|Thoracic and lumbar ventral branches
+serratus-ventralis|9|3|- scapula|Caudal cervical vertebrae and cranial ribs|Serrated face of scapula|Suspend trunk between forelimbs|Cervical branches and long thoracic
+obliquus-externus-abdominis|24|1|- os-coxae|Caudal ribs and thoracolumbar fascia|Linea alba and prepubic tendon via aponeurosis|Compress abdomen and rotate trunk|Thoracic and lumbar ventral branches
+subscapularis|10|3|scapula humerus|Subscapular fossa|Lesser tubercle|Adduct and stabilize shoulder|Subscapular and axillary branches
+teres-major|10|2|scapula humerus|Caudal scapular angle|Teres major tuberosity|Flex shoulder|Axillary
+teres-minor|10|3|scapula humerus|Distal caudal scapular border|Teres minor tuberosity|Flex and laterally rotate shoulder|Axillary
+supraspinatus|10|2|scapula humerus|Supraspinous fossa|Greater tubercle|Extend and stabilize shoulder|Suprascapular
+infraspinatus|10|2|scapula humerus|Infraspinous fossa|Greater tubercle|Stabilize and laterally rotate shoulder|Suprascapular
+brachialis|10|2|humerus ulna,radius|Proximal caudal humerus|Ulnar and radial tuberosities|Flex elbow|Musculocutaneous
+biceps-brachii|10|2|scapula radius,ulna|Supraglenoid tubercle|Radial and ulnar tuberosities|Flex elbow and extend shoulder|Musculocutaneous
+triceps-brachii_medial|10|3|humerus ulna|Medial proximal humerus|Olecranon|Extend elbow|Radial
+triceps-brachii_long|10|1|scapula ulna|Caudal scapular border|Olecranon|Extend elbow and flex shoulder|Radial
+triceps-brachii_lateral|10|1|humerus ulna|Lateral proximal humerus|Olecranon|Extend elbow|Radial
+extensor-carpi-radialis|11|1|humerus metacarpus|Lateral supracondylar crest|Metacarpals II and III|Extend carpus|Radial
+extensor-digitorum-communis|11|1|humerus phalanges-thoracic|Lateral humeral epicondyle|Distal phalanges II–V|Extend digits|Radial
+flexor-carpi-ulnaris|11|1|humerus,ulna carpus|Medial epicondyle and olecranon|Accessory carpal bone|Flex carpus|Ulnar
+deltoideus_scapular|10|1|scapula humerus|Scapular spine via aponeurosis|Deltoid tuberosity|Flex shoulder and abduct arm|Axillary
+deltoideus_acromial|10|1|scapula humerus|Acromion|Deltoid tuberosity|Flex shoulder and abduct arm|Axillary
+pectorales_profundus|9|2|- humerus|Ventral sternum and abdominal fascia|Lesser tubercle region|Adduct and retract forelimb|Caudal pectoral
+pectorales_superficiales|9|1|manubrium humerus|Manubrium and cranial sternum|Crest of greater tubercle|Adduct forelimb|Cranial pectoral
+latissimus-dorsi|9|1|- humerus|Thoracolumbar fascia and caudal ribs|Teres major tuberosity|Retract limb and flex shoulder|Thoracodorsal
+trapezius|9|1|- scapula|Median neck raphe and supraspinous ligament|Scapular spine|Elevate scapula|Accessory
+omotransversarius|9|1|atlas scapula|Atlas wing|Distal scapular spine|Advance forelimb|Accessory
+brachiocephalicus_cleidobrachialis|9|1|- humerus|Clavicular intersection|Humeral crest|Advance forelimb|Brachiocephalic branch of axillary
+brachiocephalicus_cleidocephalicus|9|1|- skull|Clavicular intersection|Mastoid region and cervical raphe|Laterally flex neck|Accessory and cervical branches
+temporalis|25|1|skull mandible|Temporal fossa|Coronoid process|Close jaw|Mandibular division of trigeminal
+masseter|25|1|skull mandible|Zygomatic arch|Masseteric fossa|Close jaw|Mandibular division of trigeminal
+sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|Flex head and neck|Accessory and cervical branches`.split('\n')){
+  const [name,chapter,depth,targets,Origin,Insertion,Action,Innervation]=row.split('|');
+  const fields={Origin,Insertion,Action,Innervation};
+  if(arteries[name])fields['Arterial supply example']=arteries[name];
+  guide.set(name,{chapter,depth:+depth,targets,fields});
+ }
+ const cctPrefix='common-calcaneal-tendon_',wrap='superficial-digital-flexor-wrap',trunk='gastrocnemius-common-trunk';
+ const connections={
+  'gastrocnemius-medial-slip':['gastrocnemius_medial',trunk],
+  'gastrocnemius-lateral-slip':['gastrocnemius_lateral',trunk],
+  [trunk]:['gastrocnemius-medial-slip','gastrocnemius-lateral-slip','tarsus'],
+  'biceps-femoris-tendon':['biceps-femoris','tarsus'],
+  'semitendinosus-tendon':['semitendinosus','tarsus'],
+  'gracilis-tendon':['gracilis','tarsus'],
+  [wrap]:['flexor-digitorum-superficialis-pelvic','superficial-digital-flexor-plantar-continuation','tarsus'],
+  'superficial-digital-flexor-plantar-continuation':[wrap],
+  'sdf-medial-retinaculum':[wrap,'tarsus'],
+  'sdf-lateral-retinaculum':[wrap,'tarsus']
+ };
+ for(const [name,links] of Object.entries(connections)){
+  const fields={'Modeled neighbors':links.map(label).join(', '),
+   'Role':name.includes('retinaculum')?'Retain the flexor tendon at the hock':
+    name.includes('superficial')?'Transmit superficial digital flexor tension':'Transmit tension toward the calcaneal tuber'};
+  guide.set(cctPrefix+name,{chapter:33,depth:1,fields,links});
+ }
+ const stem=key=>slug(key).replace(/(_candidate)?_[LR]$/,'');
+ const description=key=>guide.get(stem(key));
+ const readable=key=>label(key.replace(cctPrefix,'').replace('_candidate',''));
+ function showGuide(card){
+  $('exam').hidden=true;
+  $('reading').hidden=!card;
+  if(!card)return;
+  const [supply,note]=regions[card.chapter];
+  $('fields').replaceChildren();
+  for(const [title,value] of Object.entries({...card.fields,'Regional vessels (supply unverified)':supply,'Clinical context':note})){
+   const dt=document.createElement('dt'),dd=document.createElement('dd');
+   dt.textContent=title;dd.textContent=value;$('fields').append(dt,dd);
+  }
+  $('chapter').href=chapters[card.chapter];
+  $('chapter').textContent=(card.chapter==25?'Minnesota':'NC State')+' dissection guide ↗';
+ }
+ function quiz(card,random=Math.random){
+  const keys=Object.keys(card.fields),field=keys[Math.floor(random()*keys.length)];
+  const right=card.fields[field],pool=[...new Set([...guide.values()].map(c=>c.fields[field]).filter(x=>x&&x!==right))];
+  const options=[right];
+  while(pool.length&&options.length<4)options.push(pool.splice(Math.floor(random()*pool.length),1)[0]);
+  const index=Math.floor(random()*options.length);
+  [options[0],options[index]]=[options[index],options[0]];
+  $('reading').hidden=true;$('exam').hidden=false;$('mark').textContent='';
+  $('exam').querySelector('label').textContent='Which option matches this entry? '+field;
+  $('answer').replaceChildren(new Option('Choose an answer',''),...options.map(x=>new Option(x,x)));
+  $('grade').disabled=false;
+  $('grade').onclick=()=>{
+   if(!$('answer').value)return;
+   $('mark').textContent=$('answer').value===right?'Correct.':'Review this answer — '+right;
+   $('reading').hidden=false;$('grade').disabled=true;
+  };
+ }
+// Work on private position/index buffers. BVH construction can reorder triangles.
+ const identity=new THREE.Matrix4();
+ function auditGeometry(mesh,BVH){
+  const g=new THREE.BufferGeometry(),src=mesh.geometry,p=src.attributes.position;
+  const a=new THREE.BufferAttribute(new Float32Array(p.count*3),3),v=V3();
+  for(let i=0;i<p.count;i++){
+   v.fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld).multiplyScalar(1000);
+   a.setXYZ(i,v.x,v.y,v.z);
+  }
+  g.setAttribute('position',a);
+  if(src.index)g.setIndex(src.index.clone());
+  g.computeBoundingBox();
+  g.boundsTree=new BVH(g);
+  return g;
+ }
+ function contact(a,b){
+  return a.boundingBox.intersectsBox(b.boundingBox)&&a.boundsTree.intersectsGeometry(b,identity);
+ }
+ function gap(a,b){
+  const result=a.boundsTree.closestPointToGeometry(b,identity,{}, {},.001);
+  if(!Number.isFinite(result?.distance))throw Error('Invalid surface distance');
+  return +result.distance.toFixed(3);
+ }
+ function expectedKeys(){
+  const keys=[];
+  for(const name of guide.keys()){
+   const candidate=name.startsWith(cctPrefix)||Object.hasOwn(shoulderSpecs,name);
+   const base='dog_muscular_'+name+(candidate?'_candidate':'');
+   keys.push(...(name==='diaphragm'?[base]:[base+'_L',base+'_R']));
+  }
+  return keys;
+ }
+ function targetsFor(key){
+  const card=description(key),suffix=key.match(/_[LR]$/)?.[0]||'';
+  const bone=name=>'dog_skeletal_'+name+(/^(skull|mandible|sacrum|manubrium|atlas|vertebra-|sternum_)/.test(name)?'':suffix);
+  if(card?.links)return card.links.map(name=>[key.includes(wrap)&&name==='tarsus'?'Context':'Continuity',name==='tarsus'?bone(name):
+   'dog_muscular_'+(connections[name]?cctPrefix+name+'_candidate':name)+suffix]);
+  // A distal attachment through fascia or another segment can be far from
+  // the muscle belly. Keep those landmarks for orientation only.
+  return card?.targets.split(' ').flatMap((names,i)=>names==='-'?[]:
+   names.split(',').map(name=>{
+    const indirect=(i&&/via fascia/.test(card.fields.Insertion))||
+     (i&&name==='tarsus'&&/^(gastrocnemius|flexor-digitorum-superficialis-pelvic)/.test(stem(key)))||
+     name==='vertebra-l1';
+    return [indirect?'Context':i?'Insertion':'Origin',bone(name)];
+   }))||[];
+ }
+ async function inspectAtlas(meshes,BVH,progress){
+  const geom=new Map(),rows={},missing=expectedKeys().filter(k=>!meshes.has(k));
+  for(const [key,m] of meshes){
+   m.updateWorldMatrix(true,false);
+   geom.set(key,auditGeometry(m,BVH));
+   rows[key]={status:'Unconfirmed',source:key.includes('_candidate')?'Generated':'Vet Atlas',
+    reference:chapters[description(key)?.chapter],targets:[],intersections:[],flags:[]};
+  }
+  const names=[...geom.keys()].sort();
+  for(const [i,key] of names.entries()){
+   const a=geom.get(key),row=rows[key];
+   if(/_[LR]$/.test(key)){
+    const twin=geom.get(key.slice(0,-1)+(key.endsWith('R')?'L':'R'));
+    if(!twin)row.flags.push('Missing opposite side');
+    else{
+     const c=a.boundingBox.getCenter(V3());c.x*=-1;
+     row.mirrorOffsetMm=+c.distanceTo(twin.boundingBox.getCenter(V3())).toFixed(2);
+     if(row.mirrorOffsetMm>5)row.flags.push('Check bilateral alignment');
+    }
+   }
+   if(!key.startsWith('dog_muscular_'))continue;
+   for(const [role,target] of targetsFor(key)){
+    const b=geom.get(target);
+    if(!b){row.flags.push('Missing '+target);continue;}
+    const mm=gap(a,b);
+    row.targets.push({role,target,mm});
+    if(role!=='Context'&&mm>(role==='Continuity'?1:5))row.flags.push(role+' gap to '+readable(target));
+   }
+   for(const other of names.slice(i+1)){
+    if(contact(a,geom.get(other))){
+     row.intersections.push(other);rows[other].intersections.push(key);
+    }
+   }
+   if(i%8===0)await progress(i);
+  }
+  const checklist=['coracobrachialis','anconeus','flexor-carpi-radialis','pronator-teres','supinator',
+   'triceps-brachii_accessory','rhomboideus','flexor-digitorum-superficialis-thoracic',
+   'flexor-digitorum-profundus-thoracic','interossei-thoracic'];
+  const absent=checklist.filter(name=>!['L','R'].every(side=>meshes.has('dog_muscular_'+name+'_'+side)));
+  return {missing,absent,rows};
+ }
+let rigRequest;
+ async function loadRig(){
+  if(!dog){
+   try{dog=await (rigRequest??=getDog());}
+   finally{rigRequest=null;}
+  }
+  return dog;
+ }
+ const jointPairs={
+  elbow:['Elbow','biceps_brachii','triceps_brachii_long'],
+  knee:['Stifle','semitendinosus','vastus_lat'],
+  ankle:['Hock','tibialis_cranialis','gastrocnemius'],
+  shoulder_extend:['Shoulder','deltoideus_acromialis','supraspinatus'],
+  hip_extend:['Hip','psoas_major','gluteus_medius'],
+  hip_abduct:['Hip abduction','adductor_magnus','gluteus_medius']
+ };
+ const materialFor=color=>new THREE.MeshStandardMaterial({color,roughness:.8,side:THREE.DoubleSide});
+ function createRig({doc,bones,muscles}){
+  const group=new THREE.Group(),joints=new Map(),bodies=new Map(),skins=[],rigid=[];
+  function vector(node,attr){
+   const [x,y,z]=(node.getAttribute(attr)||'0 0 0').trim().split(/\s+/).map(Number);
+   return new THREE.Vector3(-y,z,-x);
+  }
+  // This pinned XML has translation-only body frames at rest.
+  for(const node of doc.querySelectorAll('worldbody body')){
+   const parent=bodies.get(node.parentElement.getAttribute('name'));
+   const pos=vector(node,'pos').add(parent?.pos||V3());
+   const body={parent,pos,matrix:new THREE.Matrix4(),axes:[]};
+   bodies.set(node.getAttribute('name'),body);
+   for(const j of node.querySelectorAll(':scope > joint')){
+    const type=j.getAttribute('class'),pair=jointPairs[type];
+    if(!pair)continue;
+    const name=j.getAttribute('name'),side=name.includes('_L')?'L':'R';
+    const [min,max]=doc.querySelector('default[class="'+type+'"] joint').getAttribute('range').split(' ').map(Number);
+    const axis=vector(j,'axis').normalize(),pivot=pos.clone().add(vector(j,'pos'));
+    const joint={body,name,side,pair,min,max,axis,pivot,type};
+    body.axes.push(joint);joints.set(name,joint);
+   }
+   for(const nodeMesh of node.querySelectorAll(':scope > geom[mesh]')){
+    const g=bones.get(nodeMesh.getAttribute('mesh'));
+    if(!g)continue;
+    const m=new THREE.Mesh(g,materialFor(0xe5d2ad));
+    m.matrixAutoUpdate=false;group.add(m);
+    const local=pos.clone().add(vector(nodeMesh,'pos'));
+    rigid.push({m,body,rest:new THREE.Matrix4().makeTranslation(...local.toArray())});
+   }
+  }
+  for(const [name,g] of muscles){
+   const copy=g.clone(),mesh=new THREE.Mesh(copy,materialFor(0xb95f4e));
+   mesh.frustumCulled=false;group.add(mesh);
+   const binds=g.binds.map(b=>({...b,body:bodies.get(b.name)}));
+   if(binds.some(b=>!b.body))throw Error('Unknown body in '+name);
+   // SKN bind positions differ slightly from the XML zero pose. Account for
+   // that offset in every influence, including those on stationary bodies.
+   for(const b of binds)b.offset=b.body.pos.clone().sub(b.bind);
+   skins.push({name,mesh,binds,src:g.attributes.position.array,initial:true});
+  }
+  // Endpoint span measures shortening of a straight chord. Wrapped path
+  // lengths and forces require a dynamics engine.
+  const spans=new Map();
+  for(const tendon of doc.querySelectorAll('spatial[name]')){
+   const sites=tendon.querySelectorAll('site[site]');
+   if(sites.length<2)continue;
+   const points=[sites[0],sites[sites.length-1]].map(ref=>{
+    const node=doc.querySelector('site[name="'+ref.getAttribute('site')+'"]');
+    const body=bodies.get(node.parentElement.getAttribute('name'));
+    return {body,p:vector(node,'pos').add(body.pos)};
+   });
+   spans.set(tendon.getAttribute('name'),points);
+  }
+  function span(joint){
+   const pair=spans.get('m_'+joint.pair[1]+'_'+joint.side+'_tendon');
+   if(!pair)return '';
+   const [a,b]=pair.map(({body,p})=>p.clone().applyMatrix4(body.matrix));
+   const delta=a.distanceTo(b)-pair[0].p.distanceTo(pair[1].p);
+   return ' · Rust endpoint span '+(delta>0?'+':'')+(delta*1000).toFixed(1)+' mm from rest';
+  }
+  function pose(angles){
+   for(const b of bodies.values()){
+    b.matrix.copy(b.parent?.matrix||identity);
+    b.moving=!!b.parent?.moving;
+    for(const j of b.axes){
+     const angle=THREE.MathUtils.clamp(angles[j.name]||0,j.min,j.max);
+     if(!angle)continue;
+     const {x,y,z}=j.pivot;
+     b.matrix.multiply(new THREE.Matrix4().makeTranslation(x,y,z))
+      .multiply(new THREE.Matrix4().makeRotationAxis(j.axis,angle*Math.PI/180))
+      .multiply(new THREE.Matrix4().makeTranslation(-x,-y,-z));
+     b.moving=true;
+    }
+   }
+   for(const {m,body,rest} of rigid){
+    m.matrix.multiplyMatrices(body.matrix,rest);m.matrixWorldNeedsUpdate=true;
+   }
+   for(const s of skins){
+    const {mesh,src,binds}=s,attr=mesh.geometry.attributes.position,out=attr.array;
+    const moving=binds.some(b=>b.body.moving);
+    if(!moving&&!s.moved&&!s.initial)continue;
+    s.initial=false;
+    s.moved=moving;out.set(src);
+    for(const {body,ids,weights,offset} of binds){
+     const a=body.matrix.elements;
+     for(let i=0;i<ids.length;i++){
+      const k=3*ids[i],x=src[k]+offset.x,y=src[k+1]+offset.y,z=src[k+2]+offset.z,w=weights[i];
+      out[k]+=w*(a[0]*x+a[4]*y+a[8]*z+a[12]-src[k]);
+      out[k+1]+=w*(a[1]*x+a[5]*y+a[9]*z+a[13]-src[k+1]);
+      out[k+2]+=w*(a[2]*x+a[6]*y+a[10]*z+a[14]-src[k+2]);
+     }
+    }
+    attr.needsUpdate=true;
+    if(mesh.visible)mesh.geometry.computeVertexNormals();
+   }
+  }
+  function highlight(joint){
+   const [,first,second]=joint.pair;
+   for(const {mesh,name} of skins){
+    const a=name==='m_'+first+'_'+joint.side,b=name==='m_'+second+'_'+joint.side;
+    const fascia=$('fascia').checked&&name.includes('fascia_lata');
+    mesh.visible=a||b||fascia||$('rigContext').checked;
+    const m=mesh.material;
+    m.color.setHex(a?0xbb3a1c:b?0x007a82:fascia?0xe9bc4f:0xb56959);
+    m.transparent=!(a||b||fascia);m.opacity=m.transparent?.18:1;m.depthWrite=!m.transparent;
+    if(mesh.visible)mesh.geometry.computeVertexNormals();
+   }
+   $('labLegend').textContent='Rust · '+label(first)+'\nTeal · '+label(second)+'\n'+
+    (joint.type==='hip_abduct'?'Adduction and abduction':'Flexion and extension');
+  }
+  return {group,joints,bodies,skins,pose,highlight,span};
+ }
+ function cycle(gait,t,joint){
+  if(gait==='Joint cycle')return {[joint.name]:Math.sin(t)*Math.min(30,joint.max,-joint.min)};
+  const angles={},run=gait==='Run',span=run?28:gait==='Trot'?21:15;
+  for(const side of ['L','R']){
+   const hind=t+(side==='L'?0:run?.6:Math.PI);
+   const fore=hind+(run?2.6:gait==='Walk'?Math.PI/2:Math.PI);
+   angles['hip_'+side+'_extend']=span*Math.sin(hind);
+   angles['knee_'+side]=-span*(1+Math.cos(hind));
+   angles['ankle_'+side]=-span*.6*(1+Math.cos(hind-.4));
+   angles['shoulder_'+side+'_extend']=-span*Math.sin(fore);
+   angles['elbow_'+side]=-span*(1+Math.cos(fore));
+  }
+  return angles;
+ }
+// No Shiny file input. Read photographs in the browser and release them on close.
+ function localPhotos(){
+  const input=document.createElement('input'),list=$('photoList'),img=$('labPhoto');
+  input.type='file';input.accept='.zip,.docx,.jpg,.jpeg,.png,.webp';
+  let url,bytes,unzip,version=0;
+  function clear(){
+   version++;bytes=null;input.value='';list.replaceChildren();
+   if(url)URL.revokeObjectURL(url);
+   url=null;img.removeAttribute('src');$('photoArea').hidden=true;$('photoStatus').textContent='';
+  }
+  function display(blob){
+   if(url)URL.revokeObjectURL(url);
+   url=URL.createObjectURL(blob);img.src=url;
+   $('photoArea').hidden=false;$('photoStatus').textContent='Private reference · check species, side and landmarks.';
+  }
+  list.onchange=()=>{
+   try{
+    const data=unzip(bytes,{filter:f=>f.name===list.value&&f.originalSize<=32*1024*1024})[list.value];
+    if(!data)throw Error();
+    display(new Blob([data],{type:'image/'+list.value.split('.').pop().toLowerCase().replace(/^jpg$/,'jpeg')}));
+   }catch{clear();$('photoStatus').textContent='Could not read this image.';}
+  };
+  input.onchange=async()=>{
+   const file=input.files[0];
+   if(!file)return;
+   clear();const id=version;
+   try{
+    if(/\.(png|jpe?g|webp)$/i.test(file.name)){list.hidden=true;display(file);return;}
+    if(file.size>512*1024*1024)throw Error('Use an archive under 512 MiB or choose an individual photo.');
+    const {unzipSync}=await import('three/addons/libs/fflate.module.js');
+    const buf=await file.arrayBuffer();
+    if(id!==version)return;
+    unzip=unzipSync;bytes=new Uint8Array(buf);
+    const files=[];
+    unzip(bytes,{filter:f=>{
+     if(!f.name.startsWith('__MACOSX/')&&/\.(png|jpe?g|webp)$/i.test(f.name)&&f.originalSize<=32*1024*1024)files.push(f.name);
+     return false;
+    }});
+    if(!files.length)throw Error('No supported photographs under 32 MiB found.');
+    list.hidden=false;
+    for(const name of files.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})))list.add(new Option(name,name));
+    list.onchange();
+   }catch(e){if(id===version){clear();$('photoStatus').textContent=e.message;}}
+  };
+  img.onerror=()=>{if(url)$('photoStatus').textContent='This image could not be displayed.';};
+  $('choosePhoto').onclick=()=>input.click();$('clearPhoto').onclick=clear;
+  return clear;
+ }
+function prepareSurface(mesh,bone,tendon){
+  mesh.updateWorldMatrix(true,false);
+  const g=(mesh.userData.baseGeometry||mesh.geometry).clone();
+  const m=new THREE.Mesh(g,materialFor(bone?0xdac9ac:tendon?0xe7cf9f:0xb84030));
+  m.matrixAutoUpdate=false;m.matrix.copy(mesh.matrixWorld);m.updateMatrixWorld();
+  const f=Object.entries(g.attributes).find(([k,v])=>/fibre|fiber/i.test(k)&&v.itemSize===4)?.[1];
+  if(f&&!bone){
+   const rgb=new Float32Array(3*f.count),color=new THREE.Color(),end=new THREE.Color(0xdfcca2);
+   for(let i=0;i<f.count;i++){
+    color.setHex(0xb53532).lerp(end,THREE.MathUtils.smoothstep(f.getW(i),.05,.95)).toArray(rgb,3*i);
+   }
+   g.setAttribute('color',new THREE.BufferAttribute(rgb,3));
+   m.userData.fiber=f;
+  }
+  return m;
+ }
+ function strands(mesh){
+  const f=mesh.userData.fiber,p=mesh.geometry.attributes.position,lines=[];
+  const length=new THREE.Box3().setFromObject(mesh,true).getSize(V3()).length()*.017;
+  for(let i=0;i<f.count;i+=Math.max(1,Math.floor(f.count/420))){
+   const v=V3().fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld);
+   const d=V3().fromBufferAttribute(f,i).transformDirection(mesh.matrixWorld);
+   if(!d.lengthSq())continue;
+   lines.push(v.clone().addScaledVector(d,-length),v.addScaledVector(d,length));
+  }
+  return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),
+   new THREE.LineBasicMaterial({color:0xffe0a2,transparent:true,opacity:.86}));
+ }
+ function setupLab(){
+  const clearPhotos=localPhotos();
+  const modal=$('lab'),plot=$('labPlot'),pick=$('labPick'),world=new THREE.Scene(),atlas=new THREE.Group();
+  const camera=new THREE.PerspectiveCamera(35,1,.0001,30),canvas=new THREE.WebGLRenderer({antialias:true});
+  canvas.setClearColor(0xeaf0f0);canvas.setPixelRatio(Math.min(devicePixelRatio,2));
+  canvas.localClippingEnabled=true;plot.append(canvas.domElement);
+  const orbit=new OrbitControls(camera,canvas.domElement);
+  const lamp=new THREE.DirectionalLight(0xfffcf5,2.2);lamp.position.set(1,2,3);camera.add(lamp);
+  world.add(camera,atlas,new THREE.HemisphereLight(0xffffff,0x786e6d,1.75));
+  const meshes=new Map(),hidden=new Set(),bounds=new THREE.Box3();
+  let mode,lines,report,rig,playing=false,elapsed=0,last=0,scanId=0,dirty=true;
+  const current=()=>rig?.joints.get($('joint').value);
+  const mark=()=>{dirty=true;};
+  orbit.addEventListener('change',mark);
+  function resizePlot(){
+   if(!plot.clientHeight||!plot.clientWidth)return;
+   canvas.setSize(plot.clientWidth,plot.clientHeight);
+   camera.aspect=plot.clientWidth/plot.clientHeight;camera.updateProjectionMatrix();mark();
+  }
+  new ResizeObserver(resizePlot).observe(plot);
+  function focus(center,size,side){
+   orbit.target.copy(center);
+   const dist=Math.max(.02,size)*1.98/Math.min(1,camera.aspect);
+   camera.position.copy(center).add(new THREE.Vector3(side==='R'?dist:-dist,.06*dist,.11*dist));
+   orbit.update();mark();
+  }
+  function fit(){
+   const box=mode==='Dissect'?bounds:new THREE.Box3().setFromObject(mode==='Move'?rig.group:meshes.get(pick.value),true);
+   focus(box.getCenter(V3()),Math.max(...box.getSize(V3()).toArray()),mode==='Move'?current().side:pick.value.slice(-1));
+  }
+  function showReport(){
+   const row=report?.rows[pick.value];
+   $('labReport').textContent=!row?'':[
+    ...row.flags,...row.targets.map(t=>t.role+' · '+readable(t.target)+' '+t.mm+' mm'),
+    row.mirrorOffsetMm==null?'':'Mirrored center offset '+row.mirrorOffsetMm+' mm',
+    row.intersections.length+' surface contacts or crossings',
+    row.intersections.map(readable).join(', ')
+   ].filter(Boolean).join('\n');
+  }
+  $('scan').onclick=async()=>{
+   const token=++scanId;
+   $('scan').disabled=$('saveScan').disabled=true;$('scanState').textContent='Building triangle index…';
+   try{
+    const {MeshBVH}=await import('./vet_osteology_model/three-mesh-bvh-0.8.3.js');
+    if(token!==scanId)return;
+    const result=await inspectAtlas(new Map(meshes),MeshBVH,async i=>{
+     if(token!==scanId)throw Error('Cancelled');
+     $('scanState').textContent='Checking surface '+(i+1)+'…';
+     await new Promise(r=>setTimeout(r,0));
+    });
+    if(token!==scanId)return;
+    report=result;
+    const rows=Object.values(report.rows);
+    $('scanState').textContent=rows.length+' checked · '+rows.filter(r=>r.flags.length).length+
+      ' with distance or symmetry flags · '+report.missing.length+' missing from manifest. '+
+      'Forelimb checklist gaps · '+report.absent.map(label).join(', ');
+    $('saveScan').disabled=false;showReport();
+   }catch(e){if(token===scanId)$('scanState').textContent='Check unavailable. '+e.message;}
+   finally{if(token===scanId)$('scan').disabled=false;}
+  };
+  $('saveScan').onclick=()=>{
+   const link=document.createElement('a');
+   link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+   link.download='atlas-review.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  };
+  function drawAtlas(){
+   const id=pick.value,dissect=mode==='Dissect',selectedMesh=meshes.get(id),card=description(id);
+   const axis=$('labPlane').value,sign=$('labReverse').checked?-1:1;
+   const cut=dissect&&axis?new THREE.Plane(V3().setComponent('xyz'.indexOf(axis),sign),
+    -sign*THREE.MathUtils.lerp(bounds.min[axis],bounds.max[axis],+$('labSlice').value/100)):null;
+   $('labSlice').disabled=$('labReverse').disabled=!axis;
+   const targets=new Set(targetsFor(id).map(x=>x[1]));
+   for(const [key,m] of meshes){
+    const bone=key.startsWith('dog_skeletal_'),selected=key===id,mat=m.material;
+    m.visible=dissect?!hidden.has(key)&&(bone||(description(key)?.depth||1)>=+$('labPeel').value):
+     selected||(mode==='Review'&&targets.has(key));
+    if(!m.visible)continue;
+    const color=!!m.userData.fiber&&mode==='Fibers';
+    if(mat.vertexColors!==color){mat.vertexColors=color;mat.needsUpdate=true;}
+    mat.color.setHex(color?0xffffff:dissect&&selected?0x008984:bone?0xdac9ac:isCctCandidate(key)?0xe9c88b:0xb13b2d);
+    mat.opacity=dissect?(bone?1:+$('labAlpha').value/100):selected?1:.35;
+    mat.transparent=mat.opacity<1;mat.depthWrite=!mat.transparent;
+    mat.clippingPlanes=cut?[cut]:[];
+   }
+   if(lines){world.remove(lines);lines.geometry.dispose();lines.material.dispose();lines=null;}
+   if(mode==='Fibers'&&selectedMesh.userData.fiber&&$('fiberShow').checked){
+    lines=strands(selectedMesh);world.add(lines);
+   }
+   $('fiberInfo').textContent=selectedMesh.userData.fiber?'Source fiber field available.':'No fiber field supplied for this surface.';
+   $('labCaption').textContent=readable(id)+(dissect?(selectedMesh.visible?' · selected':' · hidden')+' · '+hidden.size+' removed':'');
+   $('labSource').textContent=(id.includes('_candidate')?'Generated candidate':'Vet Atlas')+
+    (card?' · '+['','Superficial','Intermediate','Deep'][card.depth]:'');
+   $('labUndo').disabled=!hidden.size;$('labHide').disabled=!selectedMesh.visible;
+   $('askQuiz').disabled=!card;
+   showGuide(card);showReport();mark();
+  }
+  function pause(){playing=false;$('play').textContent='Play';}
+  function move(angles){
+   rig.pose(angles);
+   const j=current(),angle=angles[j.name]||0;
+   $('angle').textContent=Math.round(angle)+'°';$('bend').value=angle;
+   $('labCaption').textContent=$('joint').selectedOptions[0].text+' · '+$('angle').textContent+rig.span(j);
+   mark();
+  }
+  function resetJoint(){
+   pause();elapsed=0;
+   const j=current();
+   $('bend').min=j.min;$('bend').max=j.max;rig.highlight(j);move({});
+  }
+  $('play').onclick=()=>{
+   if(playing)return pause();
+   playing=true;last=performance.now();$('play').textContent='Pause';
+  };
+  $('bend').oninput=()=>{pause();move({[current().name]:+$('bend').value});};
+  $('rigContext').onchange=$('fascia').onchange=()=>{rig.highlight(current());mark();};
+  $('focusJoint').onclick=()=>focus(current().pivot,.37,current().side);
+  $('joint').onchange=()=>{resetJoint();$('focusJoint').click();};
+  $('rest').onclick=$('gait').onchange=resetJoint;
+  function tick(now){
+   if(!modal.open)return;
+   if(playing){
+    const gait=$('gait').value;
+    elapsed+=(now-last)*({Walk:.004,Trot:.007,Run:.010}[gait]||.003);last=now;
+    move(cycle(gait,elapsed,current()));
+   }
+   if(dirty){canvas.render(world,camera);dirty=false;}
+  }
+  async function change(next){
+   pause();mode=next;
+   for(const b of modal.querySelectorAll('[data-mode]')){
+    const on=b.dataset.mode===next;
+    b.classList.toggle('active',on);b.setAttribute('aria-pressed',on);$('lab'+b.dataset.mode).hidden=!on;
+   }
+   const moving=mode==='Move';
+   atlas.visible=!moving;$('labChoice').hidden=moving;
+   if(lines)lines.visible=false;
+   if(rig)rig.group.visible=moving;
+   if(moving){
+    $('reading').hidden=true;$('labFrame').disabled=true;$('labCaption').textContent='MusculoskeletalDog';
+    $('rigStatus').textContent='Loading the movement model…';mark();
+    try{
+     const data=await loadRig();
+     if(mode!=='Move'||!modal.open)return;
+     if(!rig){
+      rig=createRig(data);world.add(rig.group);
+      for(const j of rig.joints.values())$('joint').add(new Option(j.pair[0]+' · '+(j.side==='L'?'Left':'Right'),j.name));
+      $('joint').value='elbow_L';
+     }
+     $('rigPanel').disabled=false;$('rigStatus').textContent='Adjust a joint or play a cycle.';
+     resetJoint();
+    }catch(e){$('rigStatus').textContent='Movement unavailable. '+e.message;return;}
+   }else{
+    const id=pick.value;
+    pick.replaceChildren();
+    for(const key of [...meshes.keys()].sort()){
+     if(mode==='Dissect'||description(key))pick.add(new Option(readable(key),key));
+    }
+    pick.value=id;if(!pick.value)pick.value='dog_muscular_gastrocnemius_medial_L';
+    if(!pick.value)pick.selectedIndex=0;
+    drawAtlas();
+   }
+   $('labFrame').disabled=false;fit();
+  }
+  for(const b of modal.querySelectorAll('[data-mode]'))b.onclick=()=>change(b.dataset.mode);
+  pick.onchange=()=>{drawAtlas();if(mode!=='Dissect')fit();};
+  $('labZoom').onclick=()=>{const box=new THREE.Box3().setFromObject(meshes.get(pick.value),true);focus(box.getCenter(V3()),box.getSize(V3()).length(),pick.value.slice(-1));};
+  $('labHide').onclick=()=>{hidden.add(pick.value);drawAtlas();};
+  $('labUndo').onclick=()=>{pick.value=[...hidden].pop();hidden.delete(pick.value);drawAtlas();};
+  $('labRestore').onclick=()=>{
+   hidden.clear();$('labPlane').value='';$('labPeel').value='1';$('labAlpha').value=100;
+   $('labSlice').value=50;$('labReverse').checked=false;drawAtlas();
+  };
+  for(const id of ['labPlane','labPeel','labAlpha','labSlice','labReverse','fiberShow'])$(id).oninput=drawAtlas;
+  $('askQuiz').onclick=()=>quiz(description(pick.value));
+  $('labCT').onclick=()=>{modal.close();part.value='calf';side.value='L';$('showCT').checked=true;dialog.showModal();compare(true);};
+  $('labFrame').onclick=fit;
+  $('labFlip').onclick=()=>{camera.position.sub(orbit.target).negate().add(orbit.target);orbit.update();mark();};
+  let down;
+  canvas.domElement.addEventListener('pointerdown',e=>{down=new THREE.Vector2(e.clientX,e.clientY);});
+  canvas.domElement.addEventListener('click',e=>{
+   if(mode!=='Dissect'||!down||down.distanceTo(new THREE.Vector2(e.clientX,e.clientY))>4)return;
+   const r=canvas.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();
+   ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},camera);
+   const hit=ray.intersectObjects(atlas.children,false).find(({object:m,point})=>
+    m.visible&&m.material.opacity>0&&m.material.clippingPlanes.every(p=>p.distanceToPoint(point)>=0));
+   if(hit){pick.value=hit.object.name;drawAtlas();}
+  });
+  $('labClose').onclick=()=>modal.close();
+  modal.onclose=()=>{clearPhotos();pause();canvas.setAnimationLoop(null);scanId++;};
+  function open(){
+   for(const m of meshes.values()){m.geometry.dispose();m.material.dispose();}
+   meshes.clear();atlas.clear();bounds.makeEmpty();hidden.clear();report=null;
+   $('saveScan').disabled=true;$('scan').disabled=false;$('scanState').textContent='Check contacts, continuity and symmetry.';
+   for(const id of ['muscular','skeletal'])for(const [key,list] of layers.get(id).groups){
+    if(list.length!==1)throw Error('Ambiguous surface '+key);
+    const m=prepareSurface(list[0],id==='skeletal',isCctCandidate(key));
+    m.name=key;meshes.set(key,m);atlas.add(m);bounds.expandByObject(m,true);
+   }
+   $('labPeel').value='1';$('labPlane').value='';$('labAlpha').value=100;
+   modal.showModal();resizePlot();canvas.setAnimationLoop(tick);
+   change('Review');
+   const key=selected.split('|')[1];
+   if(description(key||'')&&meshes.has(key)){pick.value=key;pick.onchange();}
+  }
+  return {open};
+ }
+ let lab;
+ $('openLab').disabled=!window.vetAvailable.muscular;
+ $('openLab').onclick=async()=>{
+  $('openLab').disabled=true;
+  try{
+   await Promise.all([load('skeletal'),load('muscular')]);
+   makeShoulders();makeCct(false);renderAudit();
+   lab??=setupLab();lab.open();
+  }catch(e){status.textContent='Lab unavailable. '+e.message;}
+  finally{$('openLab').disabled=false;}
+ };
  part.onchange=side.onchange=refreshComparison;
 
  }catch(e){status.textContent='Viewer failed: '+e.message+'. Check internet access and WebGL.';console.error(e);}
@@ -955,17 +1664,115 @@ local({
     tags$head(tags$title('Vet Anatomy Lab'),
       tags$style(HTML('body{background:#f3f5f6;color:#23313a} .container-fluid{max-width:1500px;margin:auto;padding:22px} #view{height:65vh;min-height:350px;border:1px solid #d6dde0;border-radius:10px;overflow:hidden} #view canvas{display:block} .tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0} #structure{max-width:320px;padding:7px} button{background:white;border:1px solid #cbd5d9;border-radius:6px;padding:7px 12px} button.active{background:#176d60;border-color:#176d60;color:white} .muted{color:#5c6b73;font-size:13px} label{margin:0}')),
       tags$script(type='importmap',HTML(sprintf('{"imports":{"three":"%sbuild/three.module.js","three/addons/":"%sexamples/jsm/"}}', modules, modules)))),
-    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.11 model comparison prototype'),
+    tags$h2('Vet Anatomy Lab'),tags$p('Canine anatomy — V0.12 anatomy review preview'),
     tags$details(tags$summary('Round 1 — anatomy references and coverage audit'),
       tags$p('Inventory checks only. Source references are for independent comparison, not certification of 3D surfaces. The original anatomy is the default; experimental tendon widening is opt-in. Original atlas vertices are unchanged; new experimental shoulder candidates are reported separately.'),
       tags$table(tags$tbody(id='auditRows')),
       tags$p(tags$a(href='https://canineosteology.vetmed.auburn.edu/',target='_blank',rel='noopener','Auburn canine osteology'),' | ',
-        tags$a(href='https://vanat.ahc.umn.edu/carnLabs/Lab03/Lab03.html',target='_blank',rel='noopener','UMN forelimb dissection images'),' | ',
-        tags$a(href='https://vanat.ahc.umn.edu/carnLabs/Lab06/Lab06.html',target='_blank',rel='noopener','UMN deep hip dissection images'),' | ',
-        tags$a(href='https://vanat.ahc.umn.edu/carnLabs/Lab07/Lab07.html',target='_blank',rel='noopener','UMN distal hindlimb dissection images'),' | ',
+        tags$a(href='https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-3-proximal-limb/',target='_blank',rel='noopener','UMN forelimb dissection'),' | ',
+        tags$a(href='https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-2-proximal-pelvic-limb/',target='_blank',rel='noopener','UMN deep hip dissection'),' | ',
+        tags$a(href='https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-3-distal-pelvic-limb/',target='_blank',rel='noopener','UMN distal hindlimb dissection'),' | ',
         tags$a(href='https://pubmed.ncbi.nlm.nih.gov/16229435/',target='_blank',rel='noopener','Calcaneal tendon ultrasound study'))),
     tags$div(class='tools',role='group',`aria-label`='Anatomical layers',layer_button('skeletal','Bones'),layer_button('muscular','Muscles'),
-      tags$button(type='button',id='openComparison',disabled=NA,'Compare models')),
+      tags$button(type='button',id='openComparison',disabled=NA,'Compare models'),
+      tags$button(type='button',id='openLab',disabled=NA,class='active','Anatomy lab')),
+    HTML(r"---(
+<style>
+#lab {color:#163337;background:#fafbf9;width:min(96vw,1500px);height:92vh;max-width:96vw;max-height:95vh;border:none;border-radius:14px;padding:0}
+#lab::backdrop{background:#14282cd9}
+#lab[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+#lab [hidden]{display:none!important}
+#lab header,#lab nav,#lab .rowLab{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+#lab header{padding:14px 20px;border-bottom:1px solid #dfe6e3;background:white}
+#lab header strong{margin-right:auto;font-size:19px}
+#lab nav{margin-right:auto}
+#lab main{display:grid;grid-template-columns:minmax(0,1fr) 340px}
+#labPlot{position:relative;overflow:hidden;background:#ecf1f1}
+#labPlot canvas{display:block;position:absolute;inset:0}
+#labView,#labCaption{position:absolute;z-index:1;margin:14px;left:0}
+#labCaption{bottom:0;background:#ffffffed;padding:8px 12px;border-radius:6px;font-size:13px;pointer-events:none}
+#lab aside{border-left:1px solid #dfe6e3;padding:18px;overflow:auto;background:white;min-width:0}
+#lab section{margin:14px 0}
+#lab select{display:block;width:100%;background:white;border:1px solid #b7c8c9;padding:9px;border-radius:6px;margin:5px 0 12px}
+#lab label,#lab dt{display:block;margin-top:12px;font-weight:600}
+#lab p{margin:10px 0;line-height:1.45}
+#lab a,#lab dt{color:#10675e}
+#lab small{display:block;color:#4c6466;font-size:13px;margin-top:10px}
+#lab button:disabled{opacity:.55}
+#lab input[type=range]{accent-color:#126b5e;width:100%}
+#labReport,#scanState,#labLegend{white-space:pre-line;overflow-wrap:anywhere}
+#labNote{border-top:1px solid #dfe6e3;padding-top:10px}
+#lab .key{display:inline-block;border-radius:50%;width:10px;height:10px;margin-right:4px}
+@media(max-width:800px){
+ #lab main{display:grid;grid-template-columns:100%;grid-template-rows:40% 60%;overflow:hidden}
+ #lab header{padding:8px}#lab nav{order:3;gap:3px}
+ #lab button{font-size:12px;padding:6px}#lab aside{padding:10px 16px}
+ #labView,#labCaption{margin:6px}#labCaption{font-size:11px;padding:4px 6px}
+}
+</style>
+<dialog id="lab" aria-label="Canine anatomy workspace">
+<header><strong>Canine anatomy</strong><nav>
+<button data-mode="Review">Review</button><button data-mode="Fibers">Fibers</button>
+<button data-mode="Move">Move</button><button data-mode="Dissect">Dissect</button><button data-mode="Study">Study</button>
+</nav><button id="labClose">Close</button></header>
+<main><div id="labPlot">
+<div id="labView" class="rowLab"><button id="labFrame">Fit view</button><button id="labFlip">Opposite side</button></div>
+<div id="labCaption" role="status"></div></div>
+<aside>
+<div id="labChoice"><label for="labPick">Structure</label><select id="labPick"></select>
+<small id="labSource"></small></div>
+<section id="labReview">
+<button id="scan" class="active">Check atlas</button> <button id="saveScan" disabled>Save report</button>
+<p id="scanState" role="status"></p><p id="labReport"></p>
+<small>Checks the loaded rest surfaces. Overlap can reflect contact, modeled tendons or a collision. Distances measure the nearest surface on a target bone, which can be far from the actual attachment. Context distances include indirect pathways and have no pass threshold.</small>
+</section>
+<section id="labFibers">
+<p><span class="key" style="background:#b53532"></span>Muscle belly &nbsp; <span class="key" style="background:#dfcca2"></span>Tendon</p>
+<label><input type="checkbox" id="fiberShow" checked> Show estimated fiber direction</label>
+<p id="fiberInfo"></p>
+<small>Color follows the atlas tendon weight. Lines trace local directions estimated by the source. Individual muscle heads retain their original surfaces.</small>
+</section>
+<section id="labMove" hidden>
+<p id="rigStatus" role="status"></p>
+<fieldset id="rigPanel" disabled>
+<label for="joint">Joint and side</label><select id="joint"></select>
+<label for="bend">Angle from rest <span id="angle"></span></label>
+<input type="range" id="bend" step="1" value="0">
+<div class="rowLab"><button id="rest">Rest</button><button id="focusJoint">Focus joint</button></div>
+<p id="labLegend"></p>
+<label for="gait">Motion study</label><select id="gait"><option>Joint cycle</option><option>Walk</option><option>Trot</option><option>Run</option></select>
+<button id="play" class="active">Play</button>
+<label><input type="checkbox" id="rigContext" checked> Show surrounding muscles</label>
+<label><input type="checkbox" id="fascia"> Highlight fascia lata region</label>
+</fieldset>
+<small>MusculoskeletalDog · illustrative joint rotations with weighted soft tissue. The motion cycles omit ground contact, force and activation. Colors indicate opposing actions. Endpoint span ignores tendon wrapping.</small>
+</section>
+<section id="labDissect" hidden>
+<div class="rowLab"><button id="labZoom">Focus</button><button id="labHide">Remove</button><button id="labUndo">Undo</button><button id="labRestore">Restore all</button></div>
+<label for="labPeel">Peel muscle layers</label>
+<select id="labPeel"><option value="1">All layers</option><option value="2">Intermediate and deep</option><option value="3">Deep only</option><option value="4">Skeleton</option></select>
+<label for="labAlpha">Soft tissue opacity</label><input id="labAlpha" type="range" min="0" max="100" value="100">
+<label for="labPlane">Section</label>
+<select id="labPlane"><option value="">External view</option><option value="x">Sagittal</option><option value="y">Dorsal</option><option value="z">Transverse</option></select>
+<input aria-label="Section position" id="labSlice" type="range" min="0" max="100" value="50">
+<label><input type="checkbox" id="labReverse"> View from other cut face</label>
+<p><button id="labCT">Compare left calf with CT</button></p>
+<small>Click a surface to select it. Layer assignments approximate regional depth. Cuts reveal open mesh interiors. CT comparison uses three segmented surfaces from the original greyhound.</small>
+</section>
+<section id="labStudy" hidden>
+<button id="askQuiz">Test me</button>
+<div id="exam" hidden><label for="answer"></label><select id="answer"></select><button id="grade">Check answer</button><p id="mark" role="status"></p></div>
+</section>
+<details id="photoTool"><summary>Compare a specimen photo</summary>
+<p><button id="choosePhoto">Open image, ZIP or DOCX</button></p>
+<small>Images stay in this browser until the lab closes. Opens JPEG, PNG and WebP files.</small>
+<div id="photoArea" hidden><select aria-label="Photo" id="photoList"></select>
+<img id="labPhoto" style="width:100%" alt="Local specimen reference"><button id="clearPhoto">Clear</button></div>
+<small id="photoStatus" role="status"></small></details>
+<div id="reading"><dl id="fields"></dl><a id="chapter" target="_blank" rel="noopener"></a></div>
+<small id="labNote">Independent anatomical confirmation pending. For study and model review only.</small>
+</aside></main></dialog>
+)---"),
     HTML(r"---(<style>
  #compareDialog{width:min(96vw,1600px);max-width:96vw;max-height:95vh;color:#153338;background:#fff;border:0;border-radius:14px;padding:20px 24px}
  #compareDialog::backdrop{background:#102830aa}
@@ -1033,7 +1840,7 @@ local({
         tags$p('Each muscle and its associated tendon components share one selectable name per side. Both gastrocnemius heads and their shared tendon display as Gastrocnemius. Selecting, highlighting, hiding, isolating, focusing and restoring a muscle acts on the entire group. Internal geometry remains separate for development. Digital insertions are not individually segmented.'),
         tags$p(tags$a(href='https://pubmed.ncbi.nlm.nih.gov/16229435/',target='_blank',rel='noopener','Normal canine tendon ultrasonography'),' | ',
           tags$a(href='https://pmc.ncbi.nlm.nih.gov/articles/PMC1636589/',target='_blank',rel='noopener','Common calcaneal tendon anatomy'),' | ',
-          tags$a(href='https://vanat.ahc.umn.edu/carnLabs/Lab07/Lab07.html',target='_blank',rel='noopener','UMN canine dissection'))),
+          tags$a(href='https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-3-distal-pelvic-limb/',target='_blank',rel='noopener','UMN canine dissection'))),
 
       tags$details(open=NA,tags$summary('Muscle manager — select, isolate, hide and restore'),
         tags$p('Click a muscle on the 3D dog or choose it below. Hide removes it from view only. The camera stays in place; use Focus selected to zoom. Turn off Show skeleton above for a muscle-only view. Turn off Edit landmarks before selecting muscles by clicking.'),

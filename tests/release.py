@@ -1,0 +1,125 @@
+"""Run a fixed five-family sample and a separate full-inventory review."""
+from hashlib import sha256
+import io
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import zipfile
+from playwright.sync_api import sync_playwright, expect
+
+
+def lower_bound(passed, n=300, alpha=.01):
+    # Invert P(Binomial(n, p) >= passed) for the one-sided exact bound.
+    lo, hi = 0., 1.
+    for _ in range(52):
+        p = (lo + hi) / 2
+        tail = sum(math.comb(n, k) * p**k * (1-p)**(n-k) for k in range(passed, n+1))
+        if tail < alpha:
+            lo = p
+        else:
+            hi = p
+    return lo
+
+
+def inject(route):
+    response = route.fetch()
+    source = response.text()
+    marker = '  return {open};'
+    assert source.count(marker) == 1
+    route.fulfill(response=response, body=source.replace(marker, suite + '\n' + marker))
+
+
+if __name__ == '__main__':
+    assert lower_bound(295) < .96 < lower_bound(296)
+    suite = Path(__file__).with_suffix('.js').read_text()
+    data = json.loads(Path(sys.argv[1]).read_text())
+    assert len(data['cases']) == 300
+    out = Path(sys.argv[2])
+    out.mkdir(exist_ok=True)
+    url = os.getenv('ATLAS_URL', 'http://127.0.0.1:3847/')
+    errors = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),
+                                     args=['--enable-unsafe-swiftshader'])
+        page = browser.new_page(viewport={'width': 1200, 'height': 820})
+        page.context.grant_permissions(['local-network-access'], origin=url)
+        page.set_default_timeout(90000)
+        page.on('pageerror', lambda exc: errors.append(str(exc)))
+        page.on('console', lambda msg: print(msg.text, flush=True) if msg.text.startswith('QA ') else None)
+        page.route(url, inject)
+        page.goto(url, wait_until='domcontentloaded')
+        page.click('#openLab')
+        expect(page.locator('#lab')).to_be_visible()
+        inputs = sha256((Path(__file__).parents[1] / 'app.R').read_bytes())
+        for layer in ('skeletal', 'muscular'):
+            model = page.request.get(url + 'vet_osteology_model/' + layer + '.glb')
+            assert model.ok
+            inputs.update(model.body())
+        result = page.evaluate('data=>window.testLab(data)', data)
+        result['revision'] = inputs.hexdigest()
+        for row in result['results']:
+            row['lower'] = lower_bound(row['passed'])
+        print('Maximum sampled skin error in metres', result['maxError'])
+        (out / 'trials.json').write_text(json.dumps(result, indent=2))
+        if '--sample-only' not in sys.argv:
+            for mode in ['Fibers', 'Move', 'Dissect', 'Review']:
+                page.click(f'[data-mode="{mode}"]')
+                if mode == 'Move':
+                    page.select_option('#joint', 'elbow_L')
+                    page.locator('#bend').press('Home')
+                    expect(page.locator('#angle')).to_have_text('-100°')
+                    page.click('#rest')
+                    expect(page.locator('#angle')).to_have_text('0°')
+                    page.select_option('#gait', 'Trot')
+                    page.click('#play')
+                    page.wait_for_function("document.getElementById('angle').textContent!=='0°'")
+                    page.click('#play')
+                else:
+                    page.select_option('#labPick', 'dog_muscular_gastrocnemius_medial_L')
+                if mode == 'Dissect':
+                    page.click('#labRestore')
+                    page.select_option('#labPlane', 'x')
+                page.screenshot(path=out / f'{mode}.png')
+            # Exercise the private file picker with a synthetic, two-image archive.
+            page.click('#photoTool summary')
+            photo = page.locator('#labPhoto')
+            with io.BytesIO() as buf:
+                with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr('word/media/image10.png', page.screenshot())
+                    archive.writestr('word/media/image2.png', page.locator('#labFrame').screenshot())
+                    archive.writestr('word/document.xml', '<ignored/>')
+                for ext in ['docx', 'zip']:
+                    with page.expect_file_chooser() as chooser:
+                        page.click('#choosePhoto')
+                    chooser.value.set_files(dict(name=f'test.{ext}', mimeType='application/zip', buffer=buf.getvalue()))
+                    expect(page.locator('#photoList option')).to_have_count(2)
+                    expect(page.locator('#photoList')).to_have_value('word/media/image2.png')
+                    page.wait_for_function("document.getElementById('labPhoto').naturalWidth>0")
+                    page.select_option('#photoList', 'word/media/image10.png')
+                    page.wait_for_function("document.getElementById('labPhoto').naturalWidth===1200")
+                    page.click('#clearPhoto')
+                    assert not photo.get_attribute('src')
+            page.click('#photoTool summary')
+            page.click('#scan')
+            expect(page.locator('#saveScan')).to_be_enabled(timeout=300000)
+            with page.expect_download() as download:
+                page.click('#saveScan')
+            download.value.save_as(out / 'review.json')
+            report = json.loads((out / 'review.json').read_text())
+            assert len(report['rows']) == 256 and not report['missing']
+            print(page.inner_text('#scanState'))
+            page.set_viewport_size({'width': 390, 'height': 812})
+            assert page.locator('#lab').evaluate('e=>e.scrollWidth<=e.clientWidth')
+            page.click('#labClose')
+            page.click('#openLab')
+            expect(page.locator('#saveScan')).to_be_disabled()
+            page.click('[data-mode="Dissect"]')
+            page.click('#labCT')
+            expect(page.locator('#compareLabels strong')).to_have_count(3, timeout=660000)
+        browser.close()
+    assert not errors, errors
+    assert len(result['results']) == 5
+    if any(r['lower'] < .96 for r in result['results']):
+        raise SystemExit('Software threshold not met')
