@@ -10,9 +10,28 @@ The rebuilt view pairs existing tendon paths with 18 fitted bellies. Each side i
 
 The fitted copies use the registered Vet Atlas surface and 19 relative sections measured on the two MusculoskeletalDog skins. The long triceps uses the unnumbered skin. The right lateral head uses the upstream spelling `m_tricepsbrachii_lateral_R.skn`. The fit adjusts cross-sectional size by at most 9% and 1.5 mm before a separate medial contour correction on the long triceps clears ribs 2 and 3. The color transition estimates the junction. Existing bone contacts, guide points and the colored boundary require independent review. A contact test cannot identify a tuberosity or establish a tendon footprint.
 
-Compare the [canine arm dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__/) for radial and ulnar branches and the common olecranon tendon, and the [cranial thigh dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-2-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/) for the patellar attachment of the quadriceps. Inspect both sides from lateral and medial views.
+### Evidence for the upper arm and quadriceps
+
+These sources support different questions across the batch. They do not independently validate model coordinates.
+
+| Resource | Use and limitation |
+|---|---|
+| Private forelimb mock practical | Check the olecranon target, elbow actions and nerve assignments. |
+| Private small-animal musculoskeletal slides | Check all four triceps heads and the opposite shoulder actions of biceps and long triceps. |
+| Private forelimb neurovascular slides | Check the musculocutaneous supply of the elbow flexors and radial supply of triceps. No nerve geometry added. |
+| User-supplied labeled shoulder and arm view | Compare visible biceps, brachialis and triceps layering qualitatively. A projected view cannot set attachment depth. |
+| [NC State arm dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/__unknown__/) | Distinguish the two canine flexor insertion branches and triceps attachment. |
+| [NC State cranial thigh dissection](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-2-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/) | Distinguish pelvic and femoral origins and the patellar attachment. |
+| [Minnesota proximal forelimb](https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-3-proximal-limb/) | Check the common triceps tendon and the deeper accessory head. |
+| [Minnesota proximal pelvic limb](https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-2-proximal-pelvic-limb/) | Check the medial and lateral vasti around intermedius and rectus femoris cranial to it. |
+| [Greyhound thoracic limb study](https://pmc.ncbi.nlm.nih.gov/articles/PMC2644772/) | Biceps and brachialis have different fascicle lengths. A common elbow action cannot establish the same fiber pattern. |
+| [Greyhound pelvic limb study](https://pmc.ncbi.nlm.nih.gov/articles/PMC2644771/) | The four quadriceps heads have distinct architectural measurements. Do not impose greyhound dimensions on the atlas. |
+| [Vet Atlas](https://github.com/Ketbome/vet-atlas) | Registered source surfaces and baseline bone contacts, including the original triceps rib crossings. |
+| [MusculoskeletalDog](https://github.com/vittorione94/MusculoskeletalDog) | Relative cross-sectional profiles for each fitted belly. |
 
 Run `python tests/browser.py rebuilt /tmp/rebuilt.json` against the running app with ATLAS_URL and CHROMIUM set to check visibility and isolation.
+
+### Exploring the atlas
 
 Select a bone or muscle in the atlas before opening **Anatomy lab** to inspect that surface in Review. For a grouped gastrocnemius, Review opens the medial head on the selected side. Choose a specific head in the atlas source review to open it directly. Move selects a joint in the corresponding region when available. Its example pair can differ from the selected muscle. Opening the left calf CT comparison from Dissect keeps your section, hidden surfaces and local photo in the underlying lab until you close it.
 

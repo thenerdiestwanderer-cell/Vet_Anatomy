@@ -40,6 +40,26 @@ window.runChecks=async()=>{
     }
   }
   check(fitted.size===18,'Missing bilateral belly');
+  // Check teaching relationships on each side without importing private study files.
+  for(const side of ['L','R']){
+    const belly=name=>fitted.get('dog_muscular_'+name+'_'+side);
+    const quad=head=>belly('quadriceps-femoris_'+head);
+    const center=g=>g.boundingBox.getCenter(V3());
+    const lateral=g=>Math.abs(center(g).x);
+    const rf=quad('rectus-femoris'),vi=quad('vastus-intermedius');
+    check(lateral(quad('vastus-medialis'))<lateral(vi)&&lateral(vi)<lateral(quad('vastus-lateralis')),'Vasti order '+side);
+    check(center(rf).z<center(vi).z,'Rectus femoris cranial to intermedius '+side);
+    check(lateral(belly('triceps-brachii_medial'))<lateral(belly('triceps-brachii_lateral')),'Triceps order '+side);
+  }
+  for(const name of ['biceps-brachii','brachialis','triceps-brachii_long','triceps-brachii_lateral','triceps-brachii_medial','triceps-brachii_accessory']){
+    const {Innervation,Action,Insertion}=guide.get(name).fields;
+    const extensor=name.startsWith('triceps');
+    check(Innervation===(extensor?'Radial':'Musculocutaneous'),'Arm supply '+name);
+    check(Action.includes(extensor?'Extend elbow':'Flex elbow'),'Arm action '+name);
+    check(extensor?/olecranon/i.test(Insertion):/radial/i.test(Insertion)&&/ulnar/i.test(Insertion),'Elbow targets '+name);
+  }
+  check(guide.get('biceps-brachii').fields.Action.includes('extend shoulder'),'Biceps shoulder action');
+  check(guide.get('triceps-brachii_long').fields.Action.includes('flex shoulder'),'Long triceps shoulder action');
   for(const m of atlas.filter(m=>m.visible)){
     const d=m.userData;
     check(d.experimentalShoulder||d.experimentalCct||d.elbowFit||
