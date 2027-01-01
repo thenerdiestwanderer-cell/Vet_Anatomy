@@ -10,6 +10,26 @@ The rebuilt view pairs existing tendon paths with 18 fitted bellies. Each side i
 
 The fitted copies use the registered Vet Atlas surface and 19 relative sections measured on the two MusculoskeletalDog skins. The long triceps uses the unnumbered skin. The right lateral head uses the upstream spelling `m_tricepsbrachii_lateral_R.skn`. The fit adjusts cross-sectional size by at most 9% and 1.5 mm before a separate medial contour correction on the long triceps clears ribs 2 and 3. The color transition estimates the junction. Existing bone contacts, guide points and the colored boundary require independent review. A contact test cannot identify a tuberosity or establish a tendon footprint.
 
+### Caudal and medial thigh
+
+Select **Thigh** in the rebuilt view. Each side has eight additional fitted bellies. Biceps femoris contributes a lateral sheet toward the patella, semitendinosus and gracilis have separate tibial attachments, and all three preserve their heel anchors. Semimembranosus has femoral and tibial attachments. Cranial sartorius approaches the patella, while caudal sartorius retains its source tibial end. Pectineus has a thin femoral path. The adductor remains a single unit. The overlay does not resolve every fascial slip, pelvic origin or adductor subdivision. The new estimates do not enter the source atlas audit.
+
+| Resource | Comparison |
+|---|---|
+| [NC State caudal and medial thigh](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-2-muscles-of-the-pelvis-and-thigh-caudal-and-medial-thigh/) | Two semimembranosus endpoints, the two sartorius parts and the thin pectineus tendon. |
+| [NC State lateral thigh](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-4-muscles-of-the-pelvis-and-thigh-lateral-pelvis-caudal-hip-and-cranial-thigh/) | Lateral fascia lata blending into the biceps contribution. |
+| [NC State crus](https://ncstate.pressbooks.pub/unit2musculoskeletal/chapter/lab-5-muscles-of-the-crus-craniolateral-and-caudal-groups/) | Lateral biceps and medial semitendinosus and gracilis paths. |
+| [Minnesota proximal pelvic limb](https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-2-proximal-pelvic-limb/) | Adductor deep to gracilis. Combined adductor representation limits subdivision review. |
+| [Minnesota distal pelvic limb](https://open.lib.umn.edu/dogcatanatomylabguide/chapter/part-3-distal-pelvic-limb/) | Three minor heel contributions alongside gastrocnemius and superficial digital flexor. |
+| [Canine and equine fascia study](https://pmc.ncbi.nlm.nih.gov/articles/PMC6875949/) | Canine lateral biceps and medial gracilis fascia at the stifle. Only a narrow functional portion is represented. |
+| [Greyhound pelvic architecture](https://pmc.ncbi.nlm.nih.gov/articles/PMC2644771/) | Relative biceps femoris bulk and differences among hamstrings. Breed-specific sizes were not transferred. |
+| [RVC greyhound models](https://doi.org/10.6084/m9.figshare.7240529.v2) | Separate sartorius surfaces and one adductor surface in the segmentation archive. Used for comparison only. |
+| [Vet Atlas](https://github.com/Ketbome/vet-atlas) | Rest-pose bone and muscle geometry. Original gaps guided review of the distal attachments. |
+| [MusculoskeletalDog](https://github.com/vittorione94/MusculoskeletalDog) | Relative profiles. The more cranial, shorter numbered sartorius skin supplies the cranial estimate. Magnus is a proxy for the combined adductor. |
+| User-supplied lateral dog screenshots | Qualitative silhouette and patellar region. They cannot establish deep medial footprints. The private hindlimb Word guide was unavailable. |
+
+The automated checks cover the end rings and shafts of all fourteen new paths, heel anchor continuity, and camera framing. They cannot establish anatomical correctness.
+
 ### Evidence for the upper arm and quadriceps
 
 These sources support different questions across the batch. They do not independently validate model coordinates.

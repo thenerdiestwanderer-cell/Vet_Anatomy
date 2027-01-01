@@ -6,7 +6,7 @@ window.runChecks=async()=>{
   $('rebuiltOnly').click();
   const added=[...rebuilt.values()].flat();
   const visible=()=>[...atlas,...added].filter(m=>m.visible);
-  check(added.length===112&&visible().length===178,'Incomplete reconstruction');
+  check(added.length===142&&visible().length===208,'Incomplete reconstruction');
   const {MeshBVH}=await import('./vet_osteology_model/three-mesh-bvh-0.8.3.js');
   const sources=new Map(),bones=new Map();
   for(const [id,layer] of layers)for(const [key,[m]] of layer.groups){
@@ -20,9 +20,8 @@ window.runChecks=async()=>{
       if(!fitted.has(r.from)){
         const key='dog_muscular_'+stem(r.from)+'-belly_rebuilt_'+side;
         const m=rebuilt.get(key)[0],g=auditGeometry(m,MeshBVH);
-        const p=g.attributes.position,coords=new Set();
-        for(let i=0;i<p.count;i++)coords.add(V3().fromBufferAttribute(p,i).toArray().join());
-        check(coords.size===p.count,'Duplicate position '+key);
+        const p=g.attributes.position;
+        uniquePositions(g,key);
         const original=auditGeometry(sources.get(r.from),MeshBVH);
         const changed=Array.from({length:p.count},(_,i)=>original.boundsTree.closestPointToPoint(V3().fromBufferAttribute(p,i)).distance);
         check(Math.max(...changed)>.01&&Math.max(...changed)<=(key.includes('triceps-brachii_long')?16:1.501),'Fit displacement '+key);
@@ -40,6 +39,58 @@ window.runChecks=async()=>{
     }
   }
   check(fitted.size===18,'Missing bilateral belly');
+  function uniquePositions(g,key){
+    const p=g.attributes.position,coords=new Set();
+    for(let i=0;i<p.count;i++)coords.add(V3().fromBufferAttribute(p,i).toArray().join());
+    check(coords.size===p.count,'Duplicate position '+key);
+  }
+  for(const side of ['L','R']){
+    const fit=name=>rebuilt.get('dog_muscular_'+name+'_rebuilt_'+side)[0];
+    const center=name=>new THREE.Box3().setFromObject(fit(name+'-belly'),true).getCenter(V3());
+    check(center('sartorius_cranial').z<center('sartorius_caudal').z,'Sartorius order '+side);
+    check(Math.abs(center('gracilis').x)<Math.abs(center('adductor').x),'Medial layer '+side);
+    check(Math.abs(center('biceps-femoris').x)>Math.abs(center('semimembranosus').x),'Lateral layer '+side);
+    for(const [name,{heel,ends}] of Object.entries(thighFits)){
+      const m=fit(name+'-belly'),body=auditGeometry(m,MeshBVH);
+      uniquePositions(m.geometry,name);
+      const src=auditGeometry(sources.get('dog_muscular_'+name+'_'+side),MeshBVH);
+      const changed=Array.from({length:body.attributes.position.count},(_,i)=>src.boundsTree.closestPointToPoint(V3().fromBufferAttribute(body.attributes.position,i)).distance);
+      check(Math.max(...changed)>.001&&Math.max(...changed)<1.501,'Thigh fit '+name);
+      for(const [key,b] of bones)check(!contact(body,b)||contact(src,b),'New bone crossing '+name+' '+key);
+      if(heel){
+        const point=cctRecords.get(side).anchors[heel].p.clone().multiplyScalar(1000);
+        check(body.boundsTree.closestPointToPoint(point).distance<.05,'Heel connection '+name);
+      }
+      for(const [bone] of ends){
+        const g=fit(name+'-'+bone+'-attachment').geometry,p=g.attributes.position;
+        uniquePositions(g,name+' '+bone);
+        for(const [first,target] of [[0,body],[p.count-16,bones.get('dog_skeletal_'+bone+'_'+side)]]){
+          for(let i=first;i<first+16;i++){
+            const gap=target.boundsTree.closestPointToPoint(V3().fromBufferAttribute(p,i).multiplyScalar(1000)).distance;
+            check(gap<.05,'Thigh attachment gap '+name+' '+bone+' '+i);
+          }
+        }
+        const full=auditGeometry({geometry:g,matrixWorld:identity},MeshBVH),ids=full.index.array;
+        const fold=full.boundsTree.bvhcast(full.boundsTree,identity,{intersectsTriangles:(a,b,i,j)=>{
+          if(i>=j)return false;
+          for(let x=3*i;x<3*i+3;x++)for(let y=3*j;y<3*j+3;y++)if(ids[x]===ids[y])return false;
+          return a.intersectsTriangle(b);
+        }});
+        check(!fold,'Folded thigh attachment '+name+' '+bone);
+        full.dispose();
+        const shaft=g.clone(),idx=[];
+        for(let i=0;i<g.index.count;i+=3){
+          const face=g.index.array.slice(i,i+3);
+          if(face.every(j=>j>=16&&j<p.count-16))idx.push(...face);
+        }
+        shaft.setIndex(idx);
+        const a=auditGeometry({geometry:shaft,matrixWorld:identity},MeshBVH);
+        for(const [key,b] of bones)check(!contact(a,b),'Thigh shaft crossing '+name+' '+bone+' '+key);
+        shaft.dispose();a.dispose();
+      }
+      src.dispose();body.dispose();
+    }
+  }
   // Check teaching relationships on each side without importing private study files.
   for(const side of ['L','R']){
     const belly=name=>fitted.get('dog_muscular_'+name+'_'+side);
@@ -88,7 +139,7 @@ window.runChecks=async()=>{
     $('removeMuscleBtn').click();
     check(!targetGroups().has(key),'Hide '+key);
     $('showAllMusclesBtn').click();
-    check(visible().length===178,'Restore '+key);
+    check(visible().length===208,'Restore '+key);
   }
   function sameMeshes(a,b){return a.length===b.length&&a.every(m=>b.includes(m));}
   for(const id of ['pawPreview','hindPreview']){
@@ -101,6 +152,6 @@ window.runChecks=async()=>{
   $('sourceReview').click();
   $('rebuiltOnly').click();
   check(sameMeshes(visible(),original),'Atlas restoration');
-  check(rows.length===18,'Missing camera trials');
+  check(rows.length===34,'Missing camera trials');
   return [...rows,{group:'Rebuilt isolation',passed:keys.length,failed:0}];
 };

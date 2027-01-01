@@ -8,6 +8,14 @@ import numpy as np
 # Orient the first principal axis toward the insertion in MuJoCo coordinates.
 # The iliopsoas model joins the two bellies before the separate free tendon.
 matches = {
+    'biceps-femoris': ('biceps_femoris', 2, -1),
+    'semitendinosus': ('semitendinosus', 2, -1),
+    'semimembranosus': ('semimembranosus', 2, -1),
+    'gracilis': ('gracilis', 2, -1),
+    'sartorius_cranial': ('sartorius', 2, -1),
+    'sartorius_caudal': ('sartorius', 2, -1),
+    'pectineus': ('pectineus', 2, -1),
+    'adductor': ('adductor_magnus', 2, -1),
     'biceps-brachii': ('biceps_brachii', 2, -1),
     'brachialis': ('brachialis', 2, -1),
     'triceps-brachii_long': ('triceps_brachii_long', 2, -1),
@@ -62,7 +70,8 @@ if __name__ == '__main__':
     app = (Path(__file__).parents[1] / 'app.R').read_text()
     for name, (skin, component, sign) in matches.items():
         trim = 13.5 if name in ('Psoas major', 'Iliacus') else 0
-        data = [sections(Path(sys.argv[1])/f'm_{skin}_{side}.skn', component, sign, trim)
+        suffix = '(2)' if name == 'sartorius_cranial' else ''
+        data = [sections(Path(sys.argv[1])/f'm_{skin}_{side}{suffix}.skn', component, sign, trim)
                 for side in 'LR']
         profile = np.rint(np.mean(data, axis=0).T*100).astype(int).tolist()
         row = f"  '{name}':"+json.dumps(profile, separators=(',', ':'))+','

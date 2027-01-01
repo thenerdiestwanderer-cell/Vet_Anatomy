@@ -1292,9 +1292,10 @@ local({
  function muscleMatchesFilter(key){
   const filter=$('muscleGroup').value,k=slug(muscleDisplayKey(key));
   if(rebuilt.has(key)){
-   const group=/^(quadriceps|iliacus|psoas|common-iliopsoas|quadratus|superficial-gluteal|piriformis)/.test(k)?
-    (k.startsWith('quadriceps')?'thigh':'hip'):/^(flexors|triceps|biceps-brachii|brachialis)/.test(k)?'arm':'shoulder';
-   return filter==='all'||filter===group||filter===(group==='hip'||group==='thigh'?'hindlimb':'forelimb');
+   if(priority.thigh.test(k))return ['all','hindlimb','thigh'].includes(filter);
+   const group=/^(iliacus|psoas|common-iliopsoas|quadratus|superficial-gluteal|piriformis)/.test(k)?
+    'hip':/^(flexors|triceps|biceps-brachii|brachialis)/.test(k)?'arm':'shoulder';
+   return filter==='all'||filter===group||filter===(group==='hip'?'hindlimb':'forelimb');
   }
   if(filter==='calcaneal')return /^(gastrocnemius|biceps-femoris|semitendinosus|gracilis|flexor-digitorum-superficialis-pelvic)_[LR]$/.test(k);
   return filter==='all'||(filter==='hindlimb'?['hip','thigh','crus'].some(g=>priority[g].test(k)):filter==='forelimb'?['shoulder','arm','forearm'].some(g=>priority[g].test(k)):!!priority[filter]?.test(k));
@@ -1379,11 +1380,50 @@ local({
   g.setIndex(mesh.geometry.index);
   return tissueMesh([[g,rgb]]);
  }
+ // Distal guide points in mm on the pinned skeleton, mirrored by side.
+ // Width and thickness are half dimensions. Preserve the three heel routes.
+ const thighFits={
+  'biceps-femoris':{heel:'bf',ends:[['patella',72,272,192,2,.55]]},
+  semitendinosus:{heel:'st',ends:[['tibia',54,222,223,2.2,.82]]},
+  gracilis:{heel:'gr',ends:[['tibia',54,234,224,3.2,.55]]},
+  semimembranosus:{ends:[['femur',53,271,229,1.3,.55],['tibia',56,253,232,1.5,.55]]},
+  sartorius_cranial:{ends:[['patella',61,280,193,1.5,.55]]},
+  sartorius_caudal:{ends:[]},
+  pectineus:{ends:[['femur',49,310,212,1.2,.65]]},
+  adductor:{ends:[]}
+ };
+ function thighParts(meshes,side){
+  const parts=[],sign=side==='L'?-1:1;
+  for(const [name,{heel,ends}] of Object.entries(thighFits)){
+   const m=meshes.get('dog_muscular_'+name+'_'+side);
+   // Ignore the optional volume preview, even if active on first load.
+   const source=new THREE.Mesh(m.userData.baseGeometry||m.geometry,pawMaterial);
+   source.name=m.name;source.matrixAutoUpdate=false;source.matrix.copy(m.matrixWorld);
+   const surface=worldSurface(source);
+   const routes=heel?[{origin:cctRecords.get(side).anchors[heel].p}]:[];
+   for(const [bone,x,y,z,w,h] of ends){
+    const target=worldSurface(meshes.get('dog_skeletal_'+bone+'_'+side));
+    const end=closestSurface(target,V3().set(sign*x,y,z).multiplyScalar(.001));
+    // The lateral fascial contribution wraps around the femoral condyle.
+    const lateral=name==='biceps-femoris';
+    const origin=closestSurface(surface,lateral?V3().set(sign*.094,.278,.212):end);
+    const path=lateral?[origin,V3().set(sign*.086,.277,.196),end]:[origin,end];
+    const depth=lateral||name==='semimembranosus'&&bone==='tibia' ? .45 : h*.8;
+    const geometry=cctSweep(path,[w,w*.85,w].map(a=>a*.001),[h,depth,h].map(a=>a*.001),
+     {rings:24,sides:16,startSurface:surface,endSurface:target});
+    routes.push({origin});
+    parts.push({name:name+'-'+bone+'-attachment',side,geometry});
+   }
+   parts.push({name:name+'-belly',side,geometry:fitLimbBelly(source,skinProfiles[name],routes)});
+  }
+  return parts;
+ }
  function buildWholeDog(){
   if(rebuilt.size)return;
   const meshes=new Map();
   for(const layer of layers.values())for(const [key,[m]] of layer.groups)meshes.set(key,m);
   const parts=girdleModel(meshes);
+  for(const side of ['L','R'])parts.push(...thighParts(meshes,side));
   for(const side of ['L','R'])for(const region of ['flexors','triceps','quadriceps']){
    const routes=attachmentPlan(meshes,region,side);
    for(const key of new Set(routes.map(r=>r.from).filter(k=>k&&k.startsWith('dog_muscular_')))){
@@ -1979,6 +2019,14 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  // MusculoskeletalDog rest skin sections, normalized to each skin's peak
  // breadth and thickness. See tests/extrinsic_profiles.py for the measurements.
  const skinProfiles={
+  'biceps-femoris':[[36,59,79,96,100,94,89,85,79,74,69,64,60,57,54,51,46,40,32],[31,48,59,85,92,85,85,88,94,96,99,100,95,87,62,41,37,34,31]],
+  'semitendinosus':[[22,35,49,62,74,83,90,95,99,100,99,94,84,69,52,37,26,21,19],[21,36,50,63,76,85,97,99,100,95,88,77,66,52,39,27,21,16,16]],
+  'semimembranosus':[[27,45,62,76,85,92,96,98,100,98,94,91,87,81,76,71,63,54,41],[26,45,62,77,88,95,98,99,100,96,90,85,78,69,53,45,37,31,29]],
+  'gracilis':[[57,62,73,85,94,100,100,94,87,78,68,57,47,41,40,41,43,47,48],[26,47,63,78,91,97,100,97,86,73,59,48,39,33,28,20,16,16,34]],
+  'sartorius_cranial':[[73,84,89,93,95,98,99,100,100,97,94,86,78,67,56,47,38,30,25],[63,77,88,96,97,100,97,95,91,86,81,77,72,67,62,50,42,35,33]],
+  'sartorius_caudal':[[97,100,100,98,99,99,98,96,92,88,84,80,76,72,67,60,53,46,44],[38,52,66,80,95,99,100,98,95,91,85,80,75,69,64,60,54,43,26]],
+  'pectineus':[[31,46,63,75,77,76,70,56,43,94,100,84,71,61,53,46,40,37,30],[50,60,81,97,100,100,93,80,64,45,63,65,68,69,72,81,71,48,29]],
+  'adductor':[[55,61,65,73,82,90,97,99,100,98,95,99,97,92,82,71,58,44,28],[29,46,56,66,73,81,86,92,95,100,100,97,90,81,68,57,47,37,28]],
   'biceps-brachii':[[20,40,71,91,98,100,97,92,86,78,71,61,50,38,26,18,17,38,53],[31,50,71,83,92,99,100,97,91,84,74,64,51,39,28,22,26,33,29]],
   'brachialis':[[71,82,90,96,99,100,99,97,93,88,82,76,69,63,55,46,37,32,32],[59,73,76,69,70,67,63,56,52,60,79,95,100,89,75,63,56,54,55]],
   'triceps-brachii_long':[[50,71,86,94,98,100,100,96,86,74,59,44,29,20,16,14,13,11,11],[45,65,79,92,97,99,100,97,92,82,69,53,41,35,29,26,23,22,20]],
