@@ -2023,6 +2023,8 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
     level=.76*span;method='Sheet extent estimate';
    }
    if(kind==='Direct attachment'){level=Math.min(level,2.1);method='Short attachment estimate';}
+   const dorsal=group==='latissimus'&&!end;
+   if(dorsal){level=.30*last;method='Sheet extent estimate';}
    if(group==='latissimus'&&end)level=Math.min(level,8);
    if(group==='trapezius'&&end)level=Math.min(level,4);
    if(group==='serratus'&&end){level=1.95;method='Short scapular attachment';}
@@ -2043,6 +2045,8 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
     // The sheet sweeps across one face. A cord receives two banks of
     // fibers, while a direct attachment retains a short muscular cuff.
     const a=sign*2*Math.PI*j/n,x=Math.cos(a),face=Math.sin(a);
+    // Extend the aponeurosis farther caudally without a transverse cuff.
+    if(dorsal)return level*(1+.14*x+.08*face-.05*Math.cos(2*a));
     const edge=flat ? .19*face+.14*x-.16*Math.cos(2*a) :
      direct ? .1*x+.09*face : .16*face-.15*Math.cos(2*a)+.08*x;
     const stagger=(direct ? .03 : .045)*Math.sin(6*x+face+end);
@@ -2209,7 +2213,7 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
    add('rhomboid','Rhomboideus thoracis','vertebrae-thoracic_t4',scap,.08,.04,[
     [4,474,-139,0,0,.6,.2],[15,487,-139,0,0,42,3],[27,471,-145,0,0,18,4],[31,462,-151,0,0,5,1]]);
    add('latissimus','Latissimus dorsi',null,hum,.33,.28,[
-    [8,488,-1,0,-3,99,1],[53,465,-49,0,-10,90,3],[76,417,-92,0,-7,67,7],
+    [1.4,479,-1,0,-2,99,.65],[27,475,-21,0,-4,97,1.5],[53,465,-49,0,-10,90,3],[76,417,-92,0,-7,67,7],
     [78,368,-134,0,9,39,7],[52,342,-174,-6,10,6,4],[45,323,-196,0,8,-3,2],[54,312,-204,0,6,-3,1.2]]);
    add('superficial','Descending pectoral','manubrium',hum,.07,.17,[
     [6,365,-189,0,-3,4,1],[14,347,-209,0,-8,13,4],[34,332,-232,0,-14,7,6],[52,323,-236,0,-8,4,4],[62,321,-230,0,-6,2,1]]);
@@ -2948,8 +2952,9 @@ function prepareSurface(mesh,bone,tendon){
     /^(os-coxae|femur|sacrum|vertebra-l1|vertebrae-lumbar|vertebrae-thoracic_t1[123]|ribs_1[23]_)/;
    for(const m of girdle.children){
     if(m.material!==context)continue;
-    m.visible=mode==='all'?keep.test(m.name.slice(13))&&(!/_[LR]$/.test(m.name)||m.name.endsWith(side)):
-     mode==='ends'&&required.has(m.name);
+    const spine=muscle.value==='latissimus'&&/^dog_skeletal_(vertebrae-thoracic_t[7-9]|vertebrae-thoracic_t1[0-3]|vertebra-l1|vertebrae-lumbar_l[234])$/.test(m.name);
+    m.visible=mode==='all'?(spine||keep.test(m.name.slice(13)))&&(!/_[LR]$/.test(m.name)||m.name.endsWith(side)):
+     mode==='ends'&&(spine||required.has(m.name));
    }
   }
   function frameGirdle(end){
@@ -2992,6 +2997,7 @@ function prepareSurface(mesh,bone,tendon){
    const center=box.getCenter(V3()),span=box.getSize(V3()).length();
    const direction=band.normal.clone();
    if(direction.dot(camera.position.clone().sub(orbit.target))<0)direction.negate();
+   if(muscle.value==='latissimus'&&!end)direction.set(laterality.value==='L'?-1:1,1.45,.12).normalize();
    // The scapula and ribs can obscure small slips in the regional view.
    const key=muscle.value;
    // Keep the atlas wing visible at the omotransversarius origin.
@@ -3899,6 +3905,7 @@ function prepareSurface(mesh,bone,tendon){
    }else if(tendons){
     change('Extrinsic');
     laterality.value='L';example('fore');
+    if(tendons==='back')showInterface(0);
    }
   }
   return {open};
@@ -3953,6 +3960,7 @@ function prepareSurface(mesh,bone,tendon){
   review_id <- tryCatch(assessment_id(), error=function(e) '')
   flags <- paste0(flags,'window.vetReviewId="',review_id,'";')
   if (isTRUE(getOption('vet.tendons'))) flags <- paste0(flags,'window.vetTendons=true;')
+  if (identical(getOption('vet.tendons'), 'back')) flags <- paste0(flags,'window.vetTendons="back";')
   if (identical(getOption('vet.tendons'), 'forepaw')) flags <- paste0(flags,'window.vetTendons="forepaw";')
   layer_button <- function(id,label) tags$button(type='button',disabled=NA,`data-layer`=id,`aria-pressed`='false',label)
   view_button <- function(id,label) tags$button(type='button',`data-dir`=id,label)

@@ -365,6 +365,11 @@ window.testLab = async ({seed, names, cases}) => {
   for(const r of extraParts){
     if(r.belly)checkFolds(r);
     const g=r.geometry,markings=r.bands;
+    if(r.name==='Latissimus dorsi'){
+      const rim=Array.from({length:32},(_,i)=>Math.abs(g.attributes.position.getX(i)));
+      check(rim.every(x=>x>0&&x<.003),'dorsal midline clearance '+r.key);
+      check(markings[0].offsets[0]>markings[0].offsets[16],'caudal sheet extent '+r.key);
+    }
     check(g.attributes.color.array.every(Number.isFinite),'color '+r.key);
     check(markings.length===(r.name==='Common iliopsoas tendon'?0:2),'transitions '+r.key);
     check(r.trace.geometry.attributes.position.count===markings.length*64,'trace '+r.key);
@@ -470,6 +475,11 @@ window.testLab = async ({seed, names, cases}) => {
         check(r.tip.visible===(layer==='tendon'||layer==='inside'),'tendon '+r.key);
       }
       for(const k of [r.from,r.to])if(k)boneKeys.add(k);
+      if(r.name==='Latissimus dorsi'){
+        for(let i=7;i<=13;i++)boneKeys.add('dog_skeletal_vertebrae-thoracic_t'+i);
+        boneKeys.add('dog_skeletal_vertebra-l1');
+        for(let i=2;i<=4;i++)boneKeys.add('dog_skeletal_vertebrae-lumbar_l'+i);
+      }
       if(r.name==='Psoas major')boneKeys.add('dog_skeletal_vertebrae-lumbar_l3');
       endpoints.expandByPoint(girdleEnd(r,which));
       const p=r.geometry.attributes.position;
