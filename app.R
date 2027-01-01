@@ -1293,7 +1293,7 @@ local({
   const filter=$('muscleGroup').value,k=slug(muscleDisplayKey(key));
   if(rebuilt.has(key)){
    const group=/^(quadriceps|iliacus|psoas|common-iliopsoas|quadratus|superficial-gluteal|piriformis)/.test(k)?
-    (k.startsWith('quadriceps')?'thigh':'hip'):/^(flexors|triceps)/.test(k)?'arm':'shoulder';
+    (k.startsWith('quadriceps')?'thigh':'hip'):/^(flexors|triceps|biceps-brachii|brachialis)/.test(k)?'arm':'shoulder';
    return filter==='all'||filter===group||filter===(group==='hip'||group==='thigh'?'hindlimb':'forelimb');
   }
   if(filter==='calcaneal')return /^(gastrocnemius|biceps-femoris|semitendinosus|gracilis|flexor-digitorum-superficialis-pelvic)_[LR]$/.test(k);
@@ -1338,13 +1338,59 @@ local({
  // Keep whole-body estimates out of the source atlas and its audits.
  const rebuilt=new Map();
  function rebuiltOnly(){return active==='muscular'&&$('rebuiltOnly').checked&&!sourceReviewActive();}
+ // Adapt the registered atlas belly to relative MusculoskeletalDog sections.
+ // Retain the source origin and freeze the distal tissue around each route.
+ function fitLimbBelly(mesh,profile,routes){
+  const {pts,box}=worldSurface(mesh),span=box.max.y-box.min.y;
+  const longHead=stem(mesh.name)==='triceps-brachii_long';
+  const level=v=>(box.max.y-v.y)/span;
+  const bins=Array.from({length:19},(_,i)=>{
+   const ring=pts.filter(v=>Math.abs(level(v)-(i+1)/20)<.065);
+   if(!ring.length)throw Error('Empty section in '+mesh.name);
+   const center=new THREE.Box3().setFromPoints(ring).getCenter(V3());
+   const radius=Math.sqrt(ring.reduce((sum,v)=>sum+(v.x-center.x)**2+(v.z-center.z)**2,0)/ring.length);
+   return {center,radius};
+  });
+  const peak=Math.max(...bins.map(b=>b.radius));
+  const scales=bins.map(({radius},i)=>{
+   const expected=peak*Math.sqrt(profile[0][i]*profile[1][i])/100;
+   return THREE.MathUtils.clamp((expected/radius-1)*.35,-.09,.09);
+  });
+  const xyz=[],rgb=[],red=new THREE.Color(0xaa3427),ivory=new THREE.Color(0xeed6b2);
+  const smooth=THREE.MathUtils.smoothstep;
+  for(const v of pts){
+   const u=level(v),t=THREE.MathUtils.clamp((u-.05)/.9,0,1);
+   const j=Math.min(17,Math.floor(18*t)),c=bins[j].center.clone().lerp(bins[j+1].center,18*t-j);
+   const gap=Math.min(...routes.map(r=>r.origin.distanceTo(v)));
+   const weight=smooth(u,.14,.32)*smooth(1-u,.2,.38)*smooth(gap,.018,.035);
+   const shift=v.clone().sub(c).setY(0).multiplyScalar(weight*sampleProfile(scales,t)).clampLength(0,.0015);
+   // The atlas long head passes through ribs 2 and 3. Compress only
+   // the medial edge near the scapula, retaining the lateral contour.
+   v.add(shift);
+   if(longHead){
+    const medial=Math.max(0,.068-Math.abs(v.x));
+    v.x+=Math.sign(v.x)*.43*medial*(1-smooth(u,.2,.46));
+   }
+   xyz.push(...v.toArray());
+   rgb.push(...red.clone().lerp(ivory,1-smooth(gap,.002,.017)).toArray());
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  g.setIndex(mesh.geometry.index);
+  return tissueMesh([[g,rgb]]);
+ }
  function buildWholeDog(){
   if(rebuilt.size)return;
   const meshes=new Map();
   for(const layer of layers.values())for(const [key,[m]] of layer.groups)meshes.set(key,m);
   const parts=girdleModel(meshes);
   for(const side of ['L','R'])for(const region of ['flexors','triceps','quadriceps']){
-   for(const r of attachmentPlan(meshes,region,side)){
+   const routes=attachmentPlan(meshes,region,side);
+   for(const key of new Set(routes.map(r=>r.from).filter(k=>k&&k.startsWith('dog_muscular_')))){
+    const name=stem(key),branches=routes.filter(r=>r.from===key);
+    parts.push({name:name+'-belly',side,geometry:fitLimbBelly(meshes.get(key),skinProfiles[name],branches)});
+   }
+   for(const r of routes){
     if(r.name!=='patellar-ligament')parts.push({geometry:r.geometry,side,name:r.name.startsWith(region)?r.name:region+' '+r.name});
     else r.geometry.dispose();
    }
@@ -1933,6 +1979,15 @@ sternocephalicus|22|1|manubrium skull|Manubrium|Mastoid region and nuchal crest|
  // MusculoskeletalDog rest skin sections, normalized to each skin's peak
  // breadth and thickness. See tests/extrinsic_profiles.py for the measurements.
  const skinProfiles={
+  'biceps-brachii':[[20,40,71,91,98,100,97,92,86,78,71,61,50,38,26,18,17,38,53],[31,50,71,83,92,99,100,97,91,84,74,64,51,39,28,22,26,33,29]],
+  'brachialis':[[71,82,90,96,99,100,99,97,93,88,82,76,69,63,55,46,37,32,32],[59,73,76,69,70,67,63,56,52,60,79,95,100,89,75,63,56,54,55]],
+  'triceps-brachii_long':[[50,71,86,94,98,100,100,96,86,74,59,44,29,20,16,14,13,11,11],[45,65,79,92,97,99,100,97,92,82,69,53,41,35,29,26,23,22,20]],
+  'triceps-brachii_lateral':[[47,71,84,91,96,100,100,99,95,91,87,80,73,67,60,53,48,44,34],[31,51,67,80,89,95,97,100,99,98,96,91,85,76,65,51,38,28,19]],
+  'triceps-brachii_medial':[[37,58,72,83,89,92,96,99,100,100,97,94,90,85,78,69,59,52,49],[33,49,66,80,87,96,98,100,98,97,94,90,85,79,71,60,46,33,29]],
+  'quadriceps-femoris_rectus-femoris':[[26,43,57,71,84,93,99,100,97,93,87,81,73,65,53,39,27,20,15],[30,53,76,86,96,99,100,97,89,83,73,64,55,47,37,29,22,16,11]],
+  'quadriceps-femoris_vastus-lateralis':[[52,65,77,86,95,99,100,97,92,84,76,67,58,48,38,31,29,27,24],[67,76,84,90,96,99,100,99,97,93,92,84,76,66,57,42,30,21,18]],
+  'quadriceps-femoris_vastus-medialis':[[67,78,87,94,99,100,98,96,91,87,81,74,66,57,46,38,32,28,24],[71,83,91,97,99,100,98,93,88,83,76,69,61,53,44,30,23,17,14]],
+  'quadriceps-femoris_vastus-intermedius':[[79,85,88,90,93,97,100,100,97,92,87,80,73,67,61,54,46,38,32],[49,60,71,81,100,100,98,93,90,86,82,77,72,67,61,43,32,23,19]],
   'anconeus':[[18,25,29,34,40,45,51,57,63,69,75,81,88,96,100,93,82,68,48],[29,54,69,78,82,87,85,84,83,82,77,72,77,85,100,90,81,81,79]],
   'triceps-brachii_accessory':[[50,80,96,100,93,85,75,66,54,38,23,16,13,13,12,12,12,12,12],[77,95,100,100,93,85,73,61,49,38,31,27,25,23,23,22,22,21,21]],
   'supinator':[[49,64,73,80,86,91,95,98,100,100,100,99,98,95,90,86,79,66,46],[55,49,54,62,70,70,79,86,88,89,92,94,95,97,97,95,100,86,61]],

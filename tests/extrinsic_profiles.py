@@ -8,6 +8,15 @@ import numpy as np
 # Orient the first principal axis toward the insertion in MuJoCo coordinates.
 # The iliopsoas model joins the two bellies before the separate free tendon.
 matches = {
+    'biceps-brachii': ('biceps_brachii', 2, -1),
+    'brachialis': ('brachialis', 2, -1),
+    'triceps-brachii_long': ('triceps_brachii_long', 2, -1),
+    'triceps-brachii_lateral': ('triceps_brachii_lateral', 2, -1),
+    'triceps-brachii_medial': ('triceps_brachii_medial', 2, -1),
+    'quadriceps-femoris_rectus-femoris': ('rectus_femoris', 2, -1),
+    'quadriceps-femoris_vastus-lateralis': ('vastus_lat', 2, -1),
+    'quadriceps-femoris_vastus-medialis': ('vastus_med', 2, -1),
+    'quadriceps-femoris_vastus-intermedius': ('vastus_intermedius', 2, -1),
     'anconeus': ('anconeus', 2, -1),
     'triceps-brachii_accessory': ('triceps_brachii_accessory', 2, -1),
     'supinator': ('supinator', 2, -1),
@@ -22,6 +31,8 @@ matches = {
 
 
 def sections(path, component, orientation, trim):
+    if path.name == 'm_triceps_brachii_lateral_R.skn':
+        path = path.with_name('m_tricepsbrachii_lateral_R.skn')
     n, uv, count, _ = np.fromfile(path, '<i4', 4)
     p = np.fromfile(path, '<f4', 3*n, offset=16).reshape(-1, 3).astype(float)*1000
     faces = np.fromfile(path, '<i4', 3*count, offset=16+12*n+8*uv).reshape(-1, 3)

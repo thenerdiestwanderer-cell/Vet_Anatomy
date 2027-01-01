@@ -1,26 +1,74 @@
 // Run through tests/browser.py against a loaded Muscles tab.
-window.runChecks=()=>{
+window.runChecks=async()=>{
   const check=(ok,why)=>{if(!ok)throw Error(why);};
   const atlas=[...layers.get('muscular').groups.values()].flat();
   const original=atlas.filter(m=>m.visible);
   $('rebuiltOnly').click();
   const added=[...rebuilt.values()].flat();
   const visible=()=>[...atlas,...added].filter(m=>m.visible);
-  check(added.length===94&&visible().length===160,'Incomplete reconstruction');
+  check(added.length===112&&visible().length===178,'Incomplete reconstruction');
+  const {MeshBVH}=await import('./vet_osteology_model/three-mesh-bvh-0.8.3.js');
+  const sources=new Map(),bones=new Map();
+  for(const [id,layer] of layers)for(const [key,[m]] of layer.groups){
+    sources.set(key,m);
+    if(id==='skeletal')bones.set(key,auditGeometry(m,MeshBVH));
+  }
+  const fitted=new Map();
+  for(const side of ['L','R'])for(const region of ['flexors','triceps','quadriceps']){
+    for(const r of attachmentPlan(sources,region,side)){
+      if(!r.from?.startsWith('dog_muscular_'))continue;
+      if(!fitted.has(r.from)){
+        const key='dog_muscular_'+stem(r.from)+'-belly_rebuilt_'+side;
+        const m=rebuilt.get(key)[0],g=auditGeometry(m,MeshBVH);
+        const p=g.attributes.position,coords=new Set();
+        for(let i=0;i<p.count;i++)coords.add(V3().fromBufferAttribute(p,i).toArray().join());
+        check(coords.size===p.count,'Duplicate position '+key);
+        const original=auditGeometry(sources.get(r.from),MeshBVH);
+        const changed=Array.from({length:p.count},(_,i)=>original.boundsTree.closestPointToPoint(V3().fromBufferAttribute(p,i)).distance);
+        check(Math.max(...changed)>.01&&Math.max(...changed)<=(key.includes('triceps-brachii_long')?16:1.501),'Fit displacement '+key);
+        for(const [bone,b] of bones)if(contact(g,b)){
+          check(!bone.includes('ribs_')&&contact(original,b),'Unexpected crossing '+key+' '+bone);
+        }
+        if(key.includes('triceps-brachii_long'))check(contact(g,bones.get('dog_skeletal_scapula_'+side)),'Lost scapular contact');
+        original.dispose();fitted.set(r.from,g);
+      }
+      const tree=fitted.get(r.from).boundsTree;
+      for(let i=0;i<r.ring;i++){
+        const v=V3().fromBufferAttribute(r.geometry.attributes.position,i).multiplyScalar(1000);
+        check(tree.closestPointToPoint(v).distance<.05,'Detached '+r.key);
+      }
+    }
+  }
+  check(fitted.size===18,'Missing bilateral belly');
   for(const m of atlas.filter(m=>m.visible)){
     const d=m.userData;
     check(d.experimentalShoulder||d.experimentalCct||d.elbowFit||
       m.geometry===paws.get(m.name)?.combined,'Atlas overlay '+m.name);
   }
-  const keys=[...targetGroups().keys()];
+  const keys=[...targetGroups().keys()],aspect=camera.aspect,view=direction.clone(),rows=[];
   for(const key of keys){
     check(selectMuscle(key),'Missing selection '+key);
     $('soloMuscleBtn').click();
     check(sameMeshes(visible(),targetGroups().get(key)),'Isolation '+key);
+    if(key.includes('-belly_rebuilt_')){
+      const p=visible()[0].geometry.attributes.position,v=V3();
+      for(let i=0;i<100;i++){
+        const angle=i*2.39996323;
+        camera.aspect=.45+2*(i%17)/16;
+        frame(V3().set(Math.cos(angle),i/50-1,Math.sin(angle)));
+        camera.updateMatrixWorld();
+        for(let j=0;j<p.count;j++){
+          v.fromBufferAttribute(p,j).project(camera);
+          check(Math.max(Math.abs(v.x),Math.abs(v.y),Math.abs(v.z))<1,'Clipped '+key);
+        }
+      }
+      rows.push({group:key,passed:100,failed:0});
+      camera.aspect=aspect;frame(view);
+    }
     $('removeMuscleBtn').click();
     check(!targetGroups().has(key),'Hide '+key);
     $('showAllMusclesBtn').click();
-    check(visible().length===160,'Restore '+key);
+    check(visible().length===178,'Restore '+key);
   }
   function sameMeshes(a,b){return a.length===b.length&&a.every(m=>b.includes(m));}
   for(const id of ['pawPreview','hindPreview']){
@@ -33,5 +81,6 @@ window.runChecks=()=>{
   $('sourceReview').click();
   $('rebuiltOnly').click();
   check(sameMeshes(visible(),original),'Atlas restoration');
-  return [{group:'Rebuilt isolation',passed:keys.length,failed:0}];
+  check(rows.length===18,'Missing camera trials');
+  return [...rows,{group:'Rebuilt isolation',passed:keys.length,failed:0}];
 };
