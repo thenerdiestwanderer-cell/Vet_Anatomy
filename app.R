@@ -937,16 +937,28 @@ local({
   geometry.computeVertexNormals();geometry.computeBoundingSphere();
   return {part,geometry};
  }
- function tissueMesh(pieces){
-  const xyz=[],faces=[],rgb=[];
+ // Weld within one fitted muscle, after conversion to its final Float32
+ // coordinates. Keep independent tissues separate even at shared attachments.
+ function tissueMesh(pieces,inverse){
+  const xyz=[],faces=[],rgb=[],seen=new Map(),v=V3();
   for(const [g,colors] of pieces){
-   const first=xyz.length/3;
-   xyz.push(...g.attributes.position.array);
-   for(const i of g.index.array)faces.push(first+i);
-   if(Array.isArray(colors))rgb.push(...colors);
-   else{
-    const color=new THREE.Color(colors);
-    for(let i=0;i<g.attributes.position.count;i++)rgb.push(color.r,color.g,color.b);
+   const pos=g.attributes.position,ids=[],color=Array.isArray(colors)?null:new THREE.Color(colors);
+   for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i);
+    if(inverse)v.applyMatrix4(inverse);
+    const x=Math.fround(v.x),y=Math.fround(v.y),z=Math.fround(v.z),key=x+','+y+','+z;
+    if(!seen.has(key)){
+     seen.set(key,xyz.length/3);
+     xyz.push(x,y,z);
+     if(color)rgb.push(color.r,color.g,color.b);
+     else rgb.push(colors[i*3],colors[i*3+1],colors[i*3+2]);
+    }
+    ids.push(seen.get(key));
+   }
+   const index=g.index.array;
+   for(let i=0;i<index.length;i+=3){
+    const a=ids[index[i]],b=ids[index[i+1]],c=ids[index[i+2]];
+    if(a!==b&&b!==c&&a!==c)faces.push(a,b,c);
    }
   }
   const combined=new THREE.BufferGeometry();
@@ -961,7 +973,7 @@ local({
   'anconeus':['ulna',2.48,3.65,[[74,272,165],[78,263,157],[82,254,149],[75,249,139]]],
   'triceps-brachii_accessory':['ulna',4.57,5.12,[[66,343,206],[61,329,195],[62,317,179],[66,298,165],[65,283,148],[66,271,135]]],
   'supinator':['radius',4.69,1.97,[[81,248,165],[84,236,168],[79,229,173],[73,220,174],[68,208,172]]],
-  'pronator-teres':['radius',3.0,3.6,[[51,244,166],[50,228,174],[58,207,172],[57,200,170],[65,180,174]]]
+  'pronator-teres':['radius',3.0,3.6,[[51,244,166],[50,228,174],[58,207,172],[56,200,170],[62,180,172]]]
  };
  function buildElbow(){
   const layer=layers.get('muscular');
@@ -976,14 +988,15 @@ local({
     points[i]=p;
    }
    const profile=(axis,r)=>[18,...skinProfiles[id][axis],20].map(v=>v*r/100000);
-   const g=cctSweep(points,profile(0,w),profile(1,d),{startSurface,endSurface});
+   const rings=127,sides=36;
+   const g=cctSweep(points,profile(0,w),profile(1,d),{rings,sides,startSurface,endSurface});
    // Only the accessory head has a long free tendon in this set.
    const colors=[],belly=new THREE.Color(0xad3929),tendon=new THREE.Color(0xefdcb8);
-   for(let i=0;i<64;i++){
-    const t=i/63;
+   for(let i=0;i<rings;i++){
+    const t=i/(rings-1);
     const extent=id==='triceps-brachii_accessory'?THREE.MathUtils.smoothstep(t,.40,.63):0;
     const shade=belly.clone().lerp(tendon,extent);
-    for(let j=0;j<24;j++)colors.push(shade.r,shade.g,shade.b);
+    for(let j=0;j<sides;j++)colors.push(shade.r,shade.g,shade.b);
    }
    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
    const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.82,side:THREE.DoubleSide});
@@ -1029,8 +1042,8 @@ local({
     const tissue=[[cut.geometry,band.rgb],...(tail?[]:slips)];
     const fleshy=/tibialis|profundus|fibularis|lateralis/.test(key);
     const roots=origins.map(r=>[r.geometry,fleshy||r.to.includes('_radius_')?0xb9654a:0xf2dfb8]);
-    const unmounted=tissueMesh(tissue).applyMatrix4(inverse);
-    const combined=tissueMesh([...tissue,...roots]).applyMatrix4(inverse);
+    const unmounted=tissueMesh(tissue,inverse);
+    const combined=tissueMesh([...tissue,...roots],inverse);
     const proximal=cut.geometry.clone().applyMatrix4(inverse);
     proximal.setAttribute('color',new THREE.Float32BufferAttribute(band.rgb,3));
     const heel=heelFit(key,cut,meshes);

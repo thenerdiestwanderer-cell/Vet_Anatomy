@@ -39,6 +39,21 @@ window.testLab = async ({seed, names, cases}) => {
     check(g!==source&&g.attributes.position.array.every((x,i)=>x===source.attributes.position.array[i]),k);
     check(targetsFor(k).every(([,target])=>meshes.has(target)),'Missing target '+k);
   }
+  function uniqueNodes(key,g){
+    const pos=g.attributes.position,seen=new Set();
+    for(let i=0;i<pos.count;i++)seen.add([pos.getX(i),pos.getY(i),pos.getZ(i)].join(','));
+    check(seen.size===pos.count,'duplicate node '+key);
+    const f=g.index.array;
+    for(let i=0;i<f.length;i+=3){
+      const a=f[i],b=f[i+1],c=f[i+2];
+      if(a===b||b===c||a===c||Math.max(a,b,c)>=pos.count)throw Error('invalid triangle '+key);
+    }
+  }
+  for(const key of soft){
+    const paw=paws.get(key);
+    uniqueNodes(key,paw?.combined||meshes.get(key).geometry);
+    if(paw)uniqueNodes(key,paw.unmounted);
+  }
   // Check each seated end separately. Only faces sharing the two
   // terminal rings may contact bone on the new elbow muscles.
   for(const side of ['L','R']){
@@ -48,16 +63,16 @@ window.testLab = async ({seed, names, cases}) => {
       supinator:'radius','pronator-teres':'radius'})){
       const key='dog_muscular_'+id+'_candidate_'+side;
       const g=meshes.get(key).geometry.clone(),pos=g.attributes.position;
-      check(pos.count===64*24,'elbow sections '+key);
-      for(const [bone,start] of [['humerus',0],[target,pos.count-24]]){
+      check(pos.count===127*36,'elbow sections '+key);
+      for(const [bone,start] of [['humerus',0],[target,pos.count-36]]){
         const surface=bones.get(bone).boundsTree;
-        for(let i=start;i<start+24;i++){
+        for(let i=start;i<start+36;i++){
           const point=V3().fromBufferAttribute(pos,i).multiplyScalar(1000);
           check(surface.closestPointToPoint(point).distance<.001,'unseated '+bone+' '+key);
         }
       }
-      const strip=6*24;
-      g.setIndex(Array.from(g.index.array.slice(strip,62*strip)));
+      const strip=6*36;
+      g.setIndex(Array.from(g.index.array.slice(strip,125*strip)));
       const body=auditGeometry(new THREE.Mesh(g),MeshBVH);
       for(const [name,bone] of bones)check(!contact(body,bone),'bone crossing '+key+' '+name);
       body.dispose();g.dispose();
