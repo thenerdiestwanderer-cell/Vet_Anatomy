@@ -46,6 +46,12 @@ window.runChecks=async()=>{
   }
   for(const side of ['L','R']){
     const fit=name=>rebuilt.get('dog_muscular_'+name+'_rebuilt_'+side)[0];
+    const heelSlip=sources.get("dog_muscular_common-calcaneal-tendon_biceps-femoris-tendon_candidate_"+side).geometry;
+    uniquePositions(heelSlip,"Biceps heel "+side);
+    const span=(g,i,j)=>V3().fromBufferAttribute(g.attributes.position,i).distanceTo(V3().fromBufferAttribute(g.attributes.position,j));
+    check(span(heelSlip,6,18)>2*span(heelSlip,24*36+6,24*36+18),"Biceps heel taper "+side);
+    const sheet=fit("biceps-femoris-patella-attachment").geometry;
+    check(span(sheet,16*8+4,16*8+12)>.004,"Biceps stifle sheet "+side);
     const center=name=>new THREE.Box3().setFromObject(fit(name+'-belly'),true).getCenter(V3());
     check(center('sartorius_cranial').z<center('sartorius_caudal').z,'Sartorius order '+side);
     check(Math.abs(center('gracilis').x)<Math.abs(center('adductor').x),'Medial layer '+side);
@@ -60,6 +66,10 @@ window.runChecks=async()=>{
       if(heel){
         const point=cctRecords.get(side).anchors[heel].p.clone().multiplyScalar(1000);
         check(body.boundsTree.closestPointToPoint(point).distance<.05,'Heel connection '+name);
+        if(heel==='bf')for(let i=0;i<24;i++){
+          const rim=V3().fromBufferAttribute(heelSlip.attributes.position,i).multiplyScalar(1000);
+          check(body.boundsTree.closestPointToPoint(rim).distance<.05,'Biceps heel rim '+side+' '+i);
+        }
       }
       for(const [bone] of ends){
         const g=fit(name+'-'+bone+'-attachment').geometry,p=g.attributes.position;

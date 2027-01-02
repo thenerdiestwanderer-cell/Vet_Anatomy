@@ -18,6 +18,8 @@ The [thigh references below](#caudal-and-medial-thigh) guided 14 transitions on 
 
 ### Caudal and medial thigh
 
+The biceps femoris comparison uses the sources below. The lateral patellar contribution fans out near the belly. The caudal fibers enter a separate crural fascial contribution that narrows toward the heel. Only these functional portions are modeled. The greyhound segmentation separates upper and lower biceps regions, while MusculoskeletalDog includes a tendon skin. Neither supplies a measured width for this animal. The tibial expansion remains unresolved.
+
 Select **Thigh** in the rebuilt view. Each side has eight additional fitted bellies. Biceps femoris contributes a lateral sheet toward the patella, semitendinosus and gracilis have separate tibial attachments, and all three preserve their heel anchors. Semimembranosus has femoral and tibial attachments. Cranial sartorius approaches the patella, while caudal sartorius retains its source tibial end. Pectineus has a thin femoral path. The adductor remains a single unit. The overlay does not resolve every fascial slip, pelvic origin or adductor subdivision. The new estimates do not enter the source atlas audit.
 
 | Resource | Comparison |

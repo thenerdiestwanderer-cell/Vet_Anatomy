@@ -1118,7 +1118,7 @@ local({
   // continue to the calcaneal surface; no separately rendered conjoined trunk.
   const lateralGuide=offset(h,lat*r*2.0,L*.26,-r*.9),medialGuide=offset(h,med*r*2.1,L*.24,-r*.65);
   const grGuide=offset(medialGuide,med*r*.65,0,0);
-  add('biceps-femoris-tendon',[a.bf.p,mix(a.bf.p,lateralGuide,.45),lateralGuide,offset(bfFoot,lat*r*1.15,L*.065,r*.50),bfFoot],[.72,.58,.43,.38,.33],[.18,.23,.24,.23,.16],tar);
+  add('biceps-femoris-tendon',[a.bf.p,mix(a.bf.p,lateralGuide,.45),lateralGuide,offset(bfFoot,lat*r*1.15,L*.065,r*.50),bfFoot],[1.05,.82,.54,.4,.33],[1.25,.85,.55,.32,.16],tar);
   add('semitendinosus-tendon',[a.st.p,mix(a.st.p,medialGuide,.5),medialGuide,offset(stFoot,med*r*.45,L*.065,-r*.28),stFoot],[.66,.52,.42,.37,.32],[.18,.22,.24,.22,.16],tar);
   add('gracilis-tendon',[a.gr.p,offset(mix(a.gr.p,grGuide,.5),med*r*.45,0,0),grGuide,offset(grFoot,med*r*.45,L*.052,-r*.25),grFoot],[.58,.48,.38,.35,.29],[.16,.20,.22,.20,.15],tar);
   // SDF begins deep/cranial, passes medially, then broadens into the superficial calcaneal cap.
@@ -1138,7 +1138,8 @@ local({
   const layer=layers.get('muscular'),built=[];
   try{
    for(const part of cctPlan(rec)){
-    const geo=cctSweep(part.pts,part.w,part.d,{endSurface:part.endSurface});
+    const startSurface=part.name==='biceps-femoris-tendon'?worldSurface(layer.groups.get(rec.anchors.bf.source)[0]):null;
+    const geo=cctSweep(part.pts,part.w,part.d,{startSurface,endSurface:part.endSurface});
     const key='dog_muscular_common-calcaneal-tendon_'+part.name+'_candidate_'+rec.side;
     const mesh=new THREE.Mesh(geo,cctMaterial);mesh.name=key;mesh.visible=false;mesh.userData={key:'muscular|'+key,layer:'muscular',originalMaterial:cctMaterial,experimentalCct:true};
     built.push({key,mesh});
@@ -1494,11 +1495,11 @@ local({
     // The lateral fascial contribution wraps around the femoral condyle.
     const lateral=name==='biceps-femoris';
     const origin=closestSurface(surface,lateral?V3().set(sign*.094,.278,.212):end);
-    const path=lateral?[origin,V3().set(sign*.086,.277,.196),end]:[origin,end];
+    const path=lateral?[origin,V3().set(sign*.089,.279,.197),end]:[origin,end];
     const depth=lateral||name==='semimembranosus'&&bone==='tibia' ? .45 : h*.8;
     // Broad lateral stifle and semitendinosus roots narrow into the shaft.
-    const widths=lateral||name==='semitendinosus'?[1.6,.92,.85,1]:[1,.85,1];
-    const geometry=cctSweep(path,widths.map(a=>a*w*.001),[h,depth,h].map(a=>a*.001),
+    const widths=lateral?[1.6,.76,.65,1]:name==='semitendinosus'?[1.6,.92,.85,1]:[1,.85,1];
+    const geometry=cctSweep(path,widths.map(a=>a*w*.001),(lateral?[5,3.8,1.65,.55,.45,.55]:[h,depth,h]).map(a=>a*.001),
      {rings:24,sides:16,startSurface:surface,endSurface:target});
     routes.push({origin});
     parts.push({name:name+'-'+bone+'-attachment',side,geometry});
