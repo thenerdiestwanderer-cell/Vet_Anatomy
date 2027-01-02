@@ -168,7 +168,7 @@ window.runChecks=async()=>{
     }
     check(root>0&&transition>0,'Missing transition '+key);
   }
-  check(junctionViews.size===12,'Missing junction views');
+  check(junctionViews.size===16,'Missing junction views');
   let viewIndex=0;
   for(const [id,{side,pattern}] of junctionViews){
     $('muscleGroup').value=id;
@@ -178,7 +178,7 @@ window.runChecks=async()=>{
       const key="dog_skeletal_"+bone+"_"+leg;
       check(sources.get(key)?.visible===(leg===side),id+" bone context "+key);
     }
-    check(shown.length===[3,6,3,9,2,2][viewIndex++%6]&&
+    check(shown.length===[3,6,3,9,2,2,5,5][viewIndex++%8]&&
       shown.every(m=>m.name.endsWith('_'+side)&&pattern.test(m.name)),id+' '+shown.map(m=>m.name));
   }
   $('muscleGroup').value='all';

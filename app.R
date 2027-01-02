@@ -832,9 +832,9 @@ local({
   'fibularis-longus':[.12,6,5],
   'flexor-digitorum-profundus-pelvic_lateral':[.17,10,32],
   'flexor-digitorum-profundus-pelvic_medial':[.14,10,10],
-  'flexor-digitorum-superficialis-pelvic':[.10,10,13],
-  'gastrocnemius_lateral':[.15,12,24],
-  'gastrocnemius_medial':[.13,12,20]
+  'flexor-digitorum-superficialis-pelvic':[.10,12,17],
+  'gastrocnemius_lateral':[.15,15,30],
+  'gastrocnemius_medial':[.13,15,26]
  };
  function pathLength(r){
   const p=r.geometry.attributes.position,prev=V3(),center=V3(),v=V3();
@@ -925,6 +925,19 @@ local({
   const part='dog_muscular_common-calcaneal-tendon_'+name+'_candidate_'+key.slice(-1);
   const m=meshes.get(part),geometry=m.geometry.clone(),p=geometry.attributes.position;
   const surface=worldSurface(cut);
+  // Flare only the fitted proximal slip. Keep the common trunk and flexor cap fixed.
+  const flare=key.startsWith(pelvicSdf) ? .42 : .72;
+  for(let i=0;i<12;i++){
+   const center=V3(),v=V3();
+   for(let j=0;j<24;j++)center.add(v.fromBufferAttribute(p,i*24+j));
+   center.divideScalar(24);
+   const scale=1+flare*(1-THREE.MathUtils.smoothstep(i,0,12));
+   for(let j=0;j<24;j++){
+    const k=i*24+j;
+    v.fromBufferAttribute(p,k).sub(center).multiplyScalar(scale).add(center);
+    p.setXYZ(k,v.x,v.y,v.z);
+   }
+  }
   for(let j=0;j<24;j++){
    const v=V3().fromBufferAttribute(p,j),next=V3().fromBufferAttribute(p,j+24);
    const query=v.clone().addScaledVector(v.clone().sub(next).normalize(),.0009);
@@ -1093,14 +1106,14 @@ local({
  $('hindPreview').onchange=$('pawPreview').onchange;
  function cctPlan(rec){
   const {heel:h,lat,scale:L,r,anchors:a,tar,mt,digits}=rec,med=-lat;
-  const gastroJoin=offset(h,0,L*.22,r*.65);
+  const gastroJoin=mix(mix(a.gm.p,a.gl.p,.5),h,.43);
   const gastroFoot=closestSurface(tar,offset(h,0,r*.10,-r*.25));
   // Separate display footprints around the selected tuber. These are estimated,
   // not evidence that the accessory contributions remain histologically separate.
   const bfFoot=closestSurface(tar,offset(h,lat*r*.75,-r*.12,-r*.58));
   const stFoot=closestSurface(tar,offset(h,med*r*.70,r*.04,-r*.62));
   const grFoot=closestSurface(tar,offset(h,med*r*1.30,-r*.22,-r*.65));
-  const wrap=offset(h,med*r*2.8,L*.14,r*.2),preCap=offset(h,med*r*.8,L*.045,r*2.1);
+  const wrap=offset(h,med*r*2.8,L*.14,-r*1.7),preCap=offset(h,med*r*.8,L*.045,r*2.1);
   const cap=offset(h,0,0,r*2.1),postCap=offset(h,0,-r*2.4,r*2.0);
   const mtTop=extreme(mt,new THREE.Vector3(0,1,.35)),mtBottom=extreme(mt,new THREE.Vector3(0,-1,.35));
   const plantarTop=offset(mtTop,0,0,r*1.5),plantarBottom=offset(mtBottom,0,0,r*1.35);
@@ -1113,7 +1126,7 @@ local({
   }
   branch('gm','gastrocnemius-medial-slip',gastroJoin,med*.6);
   branch('gl','gastrocnemius-lateral-slip',gastroJoin,lat*.6);
-  add('gastrocnemius-common-trunk',[gastroJoin,offset(h,0,L*.10,r*.95),gastroFoot],[1.1,1,.86],[.80,.71,.42],tar);
+  add('gastrocnemius-common-trunk',[gastroJoin,offset(mix(gastroJoin,h,.55),0,0,r*.55),gastroFoot],[1.1,1,.86],[.80,.71,.42],tar);
   // User-approved representation: three individually identifiable tendons
   // continue to the calcaneal surface; no separately rendered conjoined trunk.
   const lateralGuide=offset(h,lat*r*2.0,L*.26,-r*.9),medialGuide=offset(h,med*r*2.1,L*.24,-r*.65);
@@ -1304,7 +1317,9 @@ local({
    ['Semimembranosus',/semimembranosus/,53,273,235,-1,-.25,.23],
    ['Quadriceps',/quadriceps/,65,298,191,.65,-1,.255],
    ['Cranial sartorius',/sartorius_cranial/,56,289,192,-1,-.42,.22],
-   ['Pectineus',/pectineus/,43,363,217,-1,-.65,.235]
+   ['Pectineus',/pectineus/,43,363,217,-1,-.65,.235],
+   ['Gastrocnemius',/gastrocnemius/,70,186,304,1,.68,.31],
+   ['Superficial digital flexor',/flexor-digitorum-superficialis-pelvic|superficial-digital-flexor-|sdf-/,70,165,314,-1,.68,.32]
   ]){
    const sign=side==='L'?-1:1,key='junction-'+junctionViews.size;
    group.append(new Option(name+' ('+side+')',key));

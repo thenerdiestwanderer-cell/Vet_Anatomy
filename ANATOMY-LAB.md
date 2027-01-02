@@ -12,13 +12,17 @@ The fitted copies use the registered Vet Atlas surface and 19 relative sections 
 
 ### Hindlimb muscle to tendon transitions
 
-Set `options(vet.rebuilt="junctions")` before sourcing the app to open the left biceps femoris. The muscle group menu offers six close-ups per side. Each view starts with bones on for the selected hindlimb. Uncheck Bones to see the isolated soft tissues.
+Set `options(vet.rebuilt="junctions")` before sourcing the app to open the left biceps femoris. The muscle group menu offers eight close-ups per side. Each view starts with bones on for the selected hindlimb. Uncheck Bones to see the isolated soft tissues.
 
 The [thigh references below](#caudal-and-medial-thigh) guided 14 transitions on each side. The rebuilt surface tapers toward the tendon and the biceps patellar and semitendinosus tibial roots widen near the belly. Widening the gracilis root produced a fold, so its fan spreads on the belly alone. Reach, width, contour and color are modeling estimates. Neither the superficial screenshots nor the comparative models establish the exact boundary in this dog. Independent review is pending.
 
+### Calf and heel
+
+Use the Gastrocnemius and Superficial digital flexor views on either side with the hindlimb preview enabled. The same [reference set](#caudal-and-medial-thigh) informs the calf. NC State and Minnesota describe the accessory contributions, the paired gastrocnemius heads and the flexor crossing the heel. The RVC segmentation separates the heads while MusculoskeletalDog groups them. The fitted Vet Atlas retains both heads. Greyhound proportions and the supplied lateral view help assess the silhouette. The [ultrasound study](https://pmc.ncbi.nlm.nih.gov/articles/PMC6131973/) informs the broad surface transition. The flare and convergence point are estimates. The flexor continues beyond the calcaneus.
+
 ### Caudal and medial thigh
 
-The biceps femoris comparison uses the sources below. The lateral patellar contribution fans out near the belly. The caudal fibers enter a separate crural fascial contribution that narrows toward the heel. Only these functional portions are modeled. The greyhound segmentation separates upper and lower biceps regions, while MusculoskeletalDog includes a tendon skin. Neither supplies a measured width for this animal. The tibial expansion remains unresolved.
+The biceps femoris comparison uses the sources below. The lateral patellar contribution fans out near the belly. Its isolated strip approximates continuity with fascia lata and the lateral stifle fascia. A discrete tendon footprint on the patella has not been verified. The caudal fibers enter a separate crural fascial contribution that narrows toward the heel. Only these functional portions are modeled. The greyhound segmentation separates upper and lower biceps regions, while MusculoskeletalDog includes a tendon skin. Neither supplies a measured width for this animal. The tibial expansion remains unresolved.
 
 Select **Thigh** in the rebuilt view. Each side has eight additional fitted bellies. Biceps femoris contributes a lateral sheet toward the patella, semitendinosus and gracilis have separate tibial attachments, and all three preserve their heel anchors. Semimembranosus has femoral and tibial attachments. Cranial sartorius approaches the patella, while caudal sartorius retains its source tibial end. Pectineus has a thin femoral path. The adductor remains a single unit. The overlay does not resolve every fascial slip, pelvic origin or adductor subdivision. The new estimates do not enter the source atlas audit.
 
