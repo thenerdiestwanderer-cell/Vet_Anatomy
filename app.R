@@ -1126,7 +1126,7 @@ local({
   }
   branch('gm','gastrocnemius-medial-slip',gastroJoin,med*.6);
   branch('gl','gastrocnemius-lateral-slip',gastroJoin,lat*.6);
-  add('gastrocnemius-common-trunk',[gastroJoin,offset(mix(gastroJoin,h,.55),0,0,r*.55),gastroFoot],[1.1,1,.86],[.80,.71,.42],tar);
+  add('gastrocnemius-common-trunk',[gastroJoin,offset(h,0,L*.10,r*.95),gastroFoot],[1.1,1,.86],[.80,.71,.42],tar);
   // User-approved representation: three individually identifiable tendons
   // continue to the calcaneal surface; no separately rendered conjoined trunk.
   const lateralGuide=offset(h,lat*r*2.0,L*.26,-r*.9),medialGuide=offset(h,med*r*2.1,L*.24,-r*.65);

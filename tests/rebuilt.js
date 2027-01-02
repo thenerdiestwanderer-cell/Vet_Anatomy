@@ -46,6 +46,16 @@ window.runChecks=async()=>{
   }
   for(const side of ['L','R']){
     const fit=name=>rebuilt.get('dog_muscular_'+name+'_rebuilt_'+side)[0];
+    const trunk=sources.get('dog_muscular_common-calcaneal-tendon_gastrocnemius-common-trunk_candidate_'+side);
+    const shaft=trunk.geometry.clone(),faces=[];
+    for(let i=0;i<shaft.index.count;i+=3){
+      const face=shaft.index.array.slice(i,i+3);
+      if(face.every(j=>j<shaft.attributes.position.count-24))faces.push(...face);
+    }
+    shaft.setIndex(faces);
+    const trunkBody=auditGeometry({geometry:shaft,matrixWorld:trunk.matrixWorld},MeshBVH);
+    check(!contact(trunkBody,bones.get('dog_skeletal_tarsus_'+side)),'Gastrocnemius tarsal crossing '+side);
+    shaft.dispose();trunkBody.dispose();
     const heelSlip=sources.get("dog_muscular_common-calcaneal-tendon_biceps-femoris-tendon_candidate_"+side).geometry;
     uniquePositions(heelSlip,"Biceps heel "+side);
     const span=(g,i,j)=>V3().fromBufferAttribute(g.attributes.position,i).distanceTo(V3().fromBufferAttribute(g.attributes.position,j));
