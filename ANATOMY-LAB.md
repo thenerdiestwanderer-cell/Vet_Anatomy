@@ -10,6 +10,12 @@ The rebuilt view pairs existing tendon paths with 18 fitted bellies. Each side i
 
 The fitted copies use the registered Vet Atlas surface and 19 relative sections measured on the two MusculoskeletalDog skins. The long triceps uses the unnumbered skin. The right lateral head uses the upstream spelling `m_tricepsbrachii_lateral_R.skn`. The fit adjusts cross-sectional size by at most 9% and 1.5 mm before a separate medial contour correction on the long triceps clears ribs 2 and 3. The color transition estimates the junction. Existing bone contacts, guide points and the colored boundary require independent review. A contact test cannot identify a tuberosity or establish a tendon footprint.
 
+### Hindlimb muscle to tendon transitions
+
+Set `options(vet.rebuilt="junctions")` before sourcing the app to open the left biceps femoris. The muscle group menu offers six close-ups per side. Toggle bone context to inspect the stifle.
+
+The [thigh references below](#caudal-and-medial-thigh) guided 14 transitions on each side. The rebuilt surface tapers toward the tendon and the biceps patellar and semitendinosus tibial roots widen near the belly. Widening the gracilis root produced a fold, so its fan spreads on the belly alone. Reach, width, contour and color are modeling estimates. Neither the superficial screenshots nor the comparative models establish the exact boundary in this dog. Independent review is pending.
+
 ### Caudal and medial thigh
 
 Select **Thigh** in the rebuilt view. Each side has eight additional fitted bellies. Biceps femoris contributes a lateral sheet toward the patella, semitendinosus and gracilis have separate tibial attachments, and all three preserve their heel anchors. Semimembranosus has femoral and tibial attachments. Cranial sartorius approaches the patella, while caudal sartorius retains its source tibial end. Pectineus has a thin femoral path. The adductor remains a single unit. The overlay does not resolve every fascial slip, pelvic origin or adductor subdivision. The new estimates do not enter the source atlas audit.

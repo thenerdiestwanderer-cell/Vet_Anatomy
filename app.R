@@ -1289,8 +1289,30 @@ local({
   return name?'dog_muscular_'+name+'_'+side:key;
  }
  function displayIdentity(id,key){return id+'|'+(id==='muscular'?muscleDisplayKey(key):key);}
+ // Close-ups keep the belly and its separate tendon paths visible together.
+ const junctionViews=new Map();
+ function addJunctionViews(){
+  const group=document.createElement('optgroup');
+  group.label='Estimated hindlimb junctions';
+  for(const side of ['L','R'])for(const [name,pattern,x,y,z,dx,dz,d] of [
+   ['Biceps femoris',/biceps-femoris/,75,269,238,1,.34,.21],
+   ['Gracilis and semitendinosus',/gracilis|semitendinosus/,47,247,255,-1,.42,.17],
+   ['Semimembranosus',/semimembranosus/,53,273,235,-1,-.25,.115],
+   ['Quadriceps',/quadriceps/,65,298,191,.65,-1,.17],
+   ['Cranial sartorius',/sartorius_cranial/,56,289,192,-1,-.42,.1],
+   ['Pectineus',/pectineus/,43,363,217,-1,.3,.15]
+  ]){
+   const sign=side==='L'?-1:1,key='junction-'+junctionViews.size;
+   group.append(new Option(name+' ('+side+')',key));
+   junctionViews.set(key,{side,pattern,center:V3().set(sign*x,y,z).multiplyScalar(.001),
+    dir:V3().set(sign*dx,.08,dz).normalize(),distance:d});
+  }
+  $('muscleGroup').append(group);
+ }
  function muscleMatchesFilter(key){
   const filter=$('muscleGroup').value,k=slug(muscleDisplayKey(key));
+  const view=junctionViews.get(filter);
+  if(view)return key.endsWith('_'+view.side)&&view.pattern.test(key);
   if(rebuilt.has(key)){
    if(priority.thigh.test(k))return ['all','hindlimb','thigh'].includes(filter);
    const group=/^(iliacus|psoas|common-iliopsoas|quadratus|superficial-gluteal|piriformis)/.test(k)?
@@ -1339,6 +1361,61 @@ local({
  // Keep whole-body estimates out of the source atlas and its audits.
  const rebuilt=new Map();
  function rebuiltOnly(){return active==='muscular'&&$('rebuiltOnly').checked&&!sourceReviewActive();}
+ // Estimated proximal reach and half-width (mm) of each distal fan.
+ // Heel and stifle contributions can share a belly but follow different lines.
+ const hindFans={
+  'biceps-femoris':[54,23,34,11],gracilis:[36,15,27,9],
+  semitendinosus:[32,9,25,7],semimembranosus:[26,10],
+  sartorius_cranial:[23,7],pectineus:[13,4],
+  'quadriceps-femoris_rectus-femoris':[42,13],
+  'quadriceps-femoris_vastus-lateralis':[39,17],
+  'quadriceps-femoris_vastus-medialis':[34,14],
+  'quadriceps-femoris_vastus-intermedius':[29,11]
+ };
+ function hindJunction(g,profile,routes,centerAt){
+  // Refine the fitted copy only. Weld each shared edge once so the new
+  // transition has enough samples without cracking adjacent faces.
+  const p=g.attributes.position,idx=g.index.array,points=[],faces=[],edges=new Map();
+  for(let i=0;i<p.count;i++)points.push(V3().fromBufferAttribute(p,i));
+  function middle(a,b){
+   const key=Math.min(a,b)*p.count+Math.max(a,b);
+   if(!edges.has(key))edges.set(key,points.push(mix(points[a],points[b],.5))-1);
+   return edges.get(key);
+  }
+  for(let i=0;i<idx.length;i+=3){
+   const a=idx[i],b=idx[i+1],c=idx[i+2],u=middle(a,b),v=middle(b,c),w=middle(c,a);
+   faces.push(a,u,w,u,b,v,w,v,c,u,v,w);
+  }
+  const fans=routes.map(({origin,heel})=>{
+   const [length,width]=heel?profile.slice(2):profile;
+   const lead=centerAt(origin.y+length*.001).sub(origin);
+   lead.y=length*.001;
+   // A superficial sheet tracks the belly instead of diving into its center.
+   lead.x*=.35;lead.z*=.65;
+   return {origin,axis:lead.normalize(),length,width};
+  });
+  const smooth=THREE.MathUtils.smoothstep,red=new THREE.Color(0xaa3427),pearl=new THREE.Color(0xefdcb8);
+  const rgb=[],delta=V3();
+  for(const v of points){
+   let blend=0,gap=Infinity;
+   for(const {origin,axis,length,width} of fans){
+    delta.subVectors(v,origin).multiplyScalar(1000);
+    gap=Math.min(gap,delta.length());
+    const along=delta.dot(axis),across=delta.addScaledVector(axis,-along).length();
+    const spread=8+(width-8)*smooth(along,0,length*.5);
+    const edge=Math.hypot(along/(along<0?12:length),across/spread);
+    blend=Math.max(blend,1-smooth(edge,.48,1.16));
+   }
+   // Flatten the insertion into the contractile surface, preserving the
+   // tendon seats and leaving the proximal origin unmodified.
+   const inward=centerAt(v.y).sub(v).setY(0).normalize();
+   v.addScaledVector(inward,.0007*blend*smooth(gap,12,22));
+   rgb.push(...red.clone().lerp(pearl,blend).toArray());
+  }
+  const out=new THREE.BufferGeometry().setFromPoints(points);
+  out.setIndex(faces);
+  return tissueMesh([[out,rgb]]);
+ }
  // Adapt the registered atlas belly to relative MusculoskeletalDog sections.
  // Retain the source origin and freeze the distal tissue around each route.
  function fitLimbBelly(mesh,profile,routes){
@@ -1378,7 +1455,14 @@ local({
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
   g.setIndex(mesh.geometry.index);
-  return tissueMesh([[g,rgb]]);
+  const belly=tissueMesh([[g,rgb]]),fan=hindFans[stem(mesh.name)];
+  if(!fan)return belly;
+  const fitted=hindJunction(belly,fan,routes,y=>{
+   const t=THREE.MathUtils.clamp((box.max.y-y)/span*20-1,0,18),i=Math.min(17,Math.floor(t));
+   return mix(bins[i].center,bins[i+1].center,t-i);
+  });
+  belly.dispose();
+  return fitted;
  }
  // Distal guide points in mm on the pinned skeleton, mirrored by side.
  // Width and thickness are half dimensions. Preserve the three heel routes.
@@ -1400,7 +1484,7 @@ local({
    const source=new THREE.Mesh(m.userData.baseGeometry||m.geometry,pawMaterial);
    source.name=m.name;source.matrixAutoUpdate=false;source.matrix.copy(m.matrixWorld);
    const surface=worldSurface(source);
-   const routes=heel?[{origin:cctRecords.get(side).anchors[heel].p}]:[];
+   const routes=heel?[{origin:cctRecords.get(side).anchors[heel].p,heel}]:[];
    for(const [bone,x,y,z,w,h] of ends){
     const target=worldSurface(meshes.get('dog_skeletal_'+bone+'_'+side));
     const end=closestSurface(target,V3().set(sign*x,y,z).multiplyScalar(.001));
@@ -1409,7 +1493,9 @@ local({
     const origin=closestSurface(surface,lateral?V3().set(sign*.094,.278,.212):end);
     const path=lateral?[origin,V3().set(sign*.086,.277,.196),end]:[origin,end];
     const depth=lateral||name==='semimembranosus'&&bone==='tibia' ? .45 : h*.8;
-    const geometry=cctSweep(path,[w,w*.85,w].map(a=>a*.001),[h,depth,h].map(a=>a*.001),
+    // Broad lateral stifle and semitendinosus roots narrow into the shaft.
+    const widths=lateral||name==='semitendinosus'?[1.6,.92,.85,1]:[1,.85,1];
+    const geometry=cctSweep(path,widths.map(a=>a*w*.001),[h,depth,h].map(a=>a*.001),
      {rings:24,sides:16,startSurface:surface,endSurface:target});
     routes.push({origin});
     parts.push({name:name+'-'+bone+'-attachment',side,geometry});
@@ -1460,7 +1546,11 @@ local({
  $('rebuiltOnly').onchange=()=>{
   if($('rebuiltOnly').checked){
    $('sourceReview').checked=false;
-   try{buildWholeDog();}catch(e){$('rebuiltOnly').checked=false;status.textContent=e.message;return;}
+   try{buildWholeDog();addJunctionViews();}catch(e){$('rebuiltOnly').checked=false;status.textContent=e.message;return;}
+  }else if(junctionViews.size){
+   if(junctionViews.has($('muscleGroup').value))$('muscleGroup').value='all';
+   $('muscleGroup').querySelector('optgroup').remove();
+   junctionViews.clear();
   }
   selected='';$('isolate').checked=false;clearSpecimen();fillMenu();update();frame();
  };
@@ -1493,7 +1583,15 @@ local({
  $('reset').onclick=()=>{clearSpecimen();selected='';$('isolate').checked=false;update();frame(new THREE.Vector3(...directions.left));};
  for(const b of document.querySelectorAll('[data-dir]'))b.onclick=()=>frame(new THREE.Vector3(...directions[b.dataset.dir]));
  for(const b of document.querySelectorAll('[data-layer]'))b.onclick=()=>switchTab(b.dataset.layer);
- $('muscleGroup').onchange=()=>{clearSpecimen();selected='';$('isolate').checked=false;fillMenu();update();};
+ $('muscleGroup').onchange=()=>{
+  const view=junctionViews.get($('muscleGroup').value);
+  if(view){$('sourceReview').checked=false;$('context').checked=false;}
+  clearSpecimen();selected='';$('isolate').checked=false;fillMenu();update();
+  if(!view)return frame();
+  controls.target.copy(view.center);
+  camera.position.copy(view.center).addScaledVector(view.dir,view.distance/Math.min(1,camera.aspect));
+  camera.near=.0001;camera.far=Math.max(10,camera.far);camera.updateProjectionMatrix();controls.update();
+ };
  $('candidate').onchange=()=>{if(sourceReviewActive())$('candidate').checked=false;clearSpecimen();applyCandidate();update();frame();};
  $('hideMuscle').onclick=hideSelectedMuscle;
  $('restoreMuscles').onclick=restoreAllMuscles;
@@ -4088,7 +4186,12 @@ function prepareSurface(mesh,bone,tendon){
  tendonButton.onclick=()=>openLab(true);
  part.onchange=side.onchange=refreshComparison;
  if(window.vetTendons)openLab(window.vetTendons);
- else if(window.vetRebuilt){await switchTab('muscular');$('rebuiltOnly').click();}
+ else if(window.vetRebuilt){
+  await switchTab('muscular');$('rebuiltOnly').click();
+  if(window.vetRebuilt==='junctions'&&junctionViews.size){
+   $('muscleGroup').value='junction-0';$('muscleGroup').onchange();
+  }
+ }
 
  }catch(e){status.textContent='Viewer failed: '+e.message+'. Check internet access and WebGL.';console.error(e);}
 })();
@@ -4118,6 +4221,7 @@ function prepareSurface(mesh,bone,tendon){
   }
   review_id <- tryCatch(assessment_id(), error=function(e) '')
   flags <- paste0(flags,'window.vetReviewId="',review_id,'";')
+  if (identical(getOption('vet.rebuilt'), 'junctions')) flags <- paste0(flags,'window.vetRebuilt="junctions";')
   if (isTRUE(getOption('vet.rebuilt'))) flags <- paste0(flags,'window.vetRebuilt=true;')
   if (isTRUE(getOption('vet.tendons'))) flags <- paste0(flags,'window.vetTendons=true;')
   if (identical(getOption('vet.tendons'), 'back')) flags <- paste0(flags,'window.vetTendons="back";')

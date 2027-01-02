@@ -147,10 +147,35 @@ window.runChecks=async()=>{
     for(const m of visible())check(!paws.has(m.name)||m.geometry===paws.get(m.name).combined,'Preview fallback');
     $(id).click();
   }
+  for(const side of ['L','R'])for(const name of Object.keys(hindFans)){
+    const key='dog_muscular_'+name+'-belly_rebuilt_'+side;
+    const color=rebuilt.get(key)[0].geometry.attributes.color;
+    let transition=0,root=0;
+    for(let i=0;i<color.count;i++){
+      const blue=color.getZ(i);
+      if(blue>.39)root++;
+      else if(blue>.06)transition++;
+    }
+    check(root>0&&transition>0,'Missing transition '+key);
+  }
+  check(junctionViews.size===12,'Missing junction views');
+  let viewIndex=0;
+  for(const [id,{side,pattern}] of junctionViews){
+    $('muscleGroup').value=id;
+    $('muscleGroup').onchange();
+    const shown=visible();
+    check(shown.length===[3,6,3,9,2,2][viewIndex++%6]&&
+      shown.every(m=>m.name.endsWith('_'+side)&&pattern.test(m.name)),id+' '+shown.map(m=>m.name));
+  }
+  $('muscleGroup').value='all';
+  $('muscleGroup').onchange();
+  $('context').checked=true;
+  update();
   $('sourceReview').click();
   check(!added.some(m=>m.visible),'Source review overlap');
   $('sourceReview').click();
   $('rebuiltOnly').click();
+  check(!junctionViews.size,'Stale junction views');
   check(sameMeshes(visible(),original),'Atlas restoration');
   check(rows.length===34,'Missing camera trials');
   return [...rows,{group:'Rebuilt isolation',passed:keys.length,failed:0}];
