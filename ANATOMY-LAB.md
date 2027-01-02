@@ -12,7 +12,7 @@ The fitted copies use the registered Vet Atlas surface and 19 relative sections 
 
 ### Hindlimb muscle to tendon transitions
 
-Set `options(vet.rebuilt="junctions")` before sourcing the app to open the left biceps femoris. The muscle group menu offers six close-ups per side. Toggle bone context to inspect the stifle.
+Set `options(vet.rebuilt="junctions")` before sourcing the app to open the left biceps femoris. The muscle group menu offers six close-ups per side. Each view starts with bones on for the selected hindlimb. Uncheck Bones to see the isolated soft tissues.
 
 The [thigh references below](#caudal-and-medial-thigh) guided 14 transitions on each side. The rebuilt surface tapers toward the tendon and the biceps patellar and semitendinosus tibial roots widen near the belly. Widening the gracilis root produced a fold, so its fan spreads on the belly alone. Reach, width, contour and color are modeling estimates. Neither the superficial screenshots nor the comparative models establish the exact boundary in this dog. Independent review is pending.
 

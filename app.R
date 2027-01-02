@@ -1291,16 +1291,19 @@ local({
  function displayIdentity(id,key){return id+'|'+(id==='muscular'?muscleDisplayKey(key):key);}
  // Close-ups keep the belly and its separate tendon paths visible together.
  const junctionViews=new Map();
+ function junctionBone(key,side){
+  return key.endsWith('_'+side)&&/femur|patella|fabell|tibia|fibula|tarsus|pelvis|coxal|hip-bone/.test(key);
+ }
  function addJunctionViews(){
   const group=document.createElement('optgroup');
   group.label='Estimated hindlimb junctions';
   for(const side of ['L','R'])for(const [name,pattern,x,y,z,dx,dz,d] of [
-   ['Biceps femoris',/biceps-femoris/,75,269,238,1,.34,.21],
-   ['Gracilis and semitendinosus',/gracilis|semitendinosus/,47,247,255,-1,.42,.17],
-   ['Semimembranosus',/semimembranosus/,53,273,235,-1,-.25,.115],
-   ['Quadriceps',/quadriceps/,65,298,191,.65,-1,.17],
-   ['Cranial sartorius',/sartorius_cranial/,56,289,192,-1,-.42,.1],
-   ['Pectineus',/pectineus/,43,363,217,-1,.3,.15]
+   ['Biceps femoris',/biceps-femoris/,75,269,238,1,.34,.29],
+   ['Gracilis and semitendinosus',/gracilis|semitendinosus/,47,247,255,-1,.42,.26],
+   ['Semimembranosus',/semimembranosus/,53,273,235,-1,-.25,.23],
+   ['Quadriceps',/quadriceps/,65,298,191,.65,-1,.255],
+   ['Cranial sartorius',/sartorius_cranial/,56,289,192,-1,-.42,.22],
+   ['Pectineus',/pectineus/,43,363,217,-1,-.65,.235]
   ]){
    const sign=side==='L'?-1:1,key='junction-'+junctionViews.size;
    group.append(new Option(name+' ('+side+')',key));
@@ -1558,7 +1561,7 @@ local({
   if(meshes[0].userData.forearmFit&&!$('pawPreview').checked)continue;
   const full=displayIdentity(id,key),target=active==='muscular'?id==='muscular'&&(sourceReviewActive()?sourceReviewMatch(key):!hiddenMuscles.has(full)&&muscleMatchesFilter(key)):tabs[active].includes(category)&&enabled.has(category);if(target){if(!result.has(full))result.set(full,[]);result.get(full).push(...meshes);}}}return result;}
  function displayLabel(key){const k=key.substring(key.indexOf('|')+1);return /^dog_muscular_flexor-digitorum-superficialis-pelvic_[LR]$/.test(k)?'Superficial digital flexor ('+(k.endsWith('_L')?'left':'right')+')':label(k);}
- function update(){invalidateAtlas();const candidates=targetGroups(),iso=$('isolate').checked,context=$('context').checked;if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}for(const [id,layer] of displayLayers()){for(const [key,meshes] of layer.groups){const full=displayIdentity(id,key),target=candidates.has(full)&&(id!=='muscular'||inMuscleView(key))&&(!sourceReviewActive()||id!=='muscular'||sourceReviewMatch(key));const boneContext=id==='skeletal'&&active!=='skeletal'&&context;for(const m of meshes){m.visible=!specimen&&((target&&(id==='muscular'?(sourceReviewActive()||muscleVisible(full,selected,iso,hiddenMuscles)):(!iso||!selected||full===selected)))||boneContext);m.material=target&&full===selected?muscleHighlight:(id==='muscular'?m.userData.originalMaterial:mats[id]);}}}
+ function update(){invalidateAtlas();const junction=active==='muscular'&&junctionViews.get($('muscleGroup').value),candidates=targetGroups(),iso=$('isolate').checked,context=$('context').checked;if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}for(const [id,layer] of displayLayers()){for(const [key,meshes] of layer.groups){const full=displayIdentity(id,key),target=candidates.has(full)&&(id!=='muscular'||inMuscleView(key))&&(!sourceReviewActive()||id!=='muscular'||sourceReviewMatch(key));const boneContext=id==='skeletal'&&active!=='skeletal'&&context&&(!junction||junctionBone(key,junction.side));for(const m of meshes){m.visible=!specimen&&((target&&(id==='muscular'?(sourceReviewActive()||muscleVisible(full,selected,iso,hiddenMuscles)):(!iso||!selected||full===selected)))||boneContext);m.material=target&&full===selected?muscleHighlight:(id==='muscular'?m.userData.originalMaterial:mats[id]);}}}
  displayPaws();
  menu.value=selected;$('selected').textContent=specimen?'Original STL specimen — unregistered':selected?displayLabel(selected):names[active];$('hideMuscle').disabled=active!=='muscular'||!selected||!!specimen||busy;refreshMuscleManager();}
  function fillMenu(){const candidates=targetGroups();if(selected&&!candidates.has(selected)){selected='';$('isolate').checked=false;}menu.replaceChildren(new Option('All visible structures',''));for(const id of [...candidates.keys()].sort((a,b)=>displayLabel(a).localeCompare(displayLabel(b))))menu.add(new Option(displayLabel(id),id));menu.disabled=candidates.size===0;menu.value=selected;}
@@ -1585,7 +1588,7 @@ local({
  for(const b of document.querySelectorAll('[data-layer]'))b.onclick=()=>switchTab(b.dataset.layer);
  $('muscleGroup').onchange=()=>{
   const view=junctionViews.get($('muscleGroup').value);
-  if(view){$('sourceReview').checked=false;$('context').checked=false;}
+  if(view){$('sourceReview').checked=false;$('context').checked=true;}
   clearSpecimen();selected='';$('isolate').checked=false;fillMenu();update();
   if(!view)return frame();
   controls.target.copy(view.center);

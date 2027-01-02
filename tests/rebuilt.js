@@ -164,6 +164,10 @@ window.runChecks=async()=>{
     $('muscleGroup').value=id;
     $('muscleGroup').onchange();
     const shown=visible();
+    for(const bone of ["femur","tibia","patella"])for(const leg of ["L","R"]){
+      const key="dog_skeletal_"+bone+"_"+leg;
+      check(sources.get(key)?.visible===(leg===side),id+" bone context "+key);
+    }
     check(shown.length===[3,6,3,9,2,2][viewIndex++%6]&&
       shown.every(m=>m.name.endsWith('_'+side)&&pattern.test(m.name)),id+' '+shown.map(m=>m.name));
   }
